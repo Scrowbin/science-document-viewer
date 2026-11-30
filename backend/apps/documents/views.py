@@ -832,11 +832,14 @@ class DocumentViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        relation, _ = RelatedDocument.objects.get_or_create(
-            document_1=doc,
-            document_2=target_doc,
-            defaults={"relation_type": relation_type.strip()},
-        )
+        # The relation has no direction: reuse an existing B-A link instead of storing A-B as well.
+        relation = RelatedDocument.objects.filter(document_1=target_doc, document_2=doc).first()
+        if relation is None:
+            relation, _ = RelatedDocument.objects.get_or_create(
+                document_1=doc,
+                document_2=target_doc,
+                defaults={"relation_type": relation_type.strip()},
+            )
         return Response(
             {"status": "linked", "id": relation.id}, status=status.HTTP_201_CREATED
         )

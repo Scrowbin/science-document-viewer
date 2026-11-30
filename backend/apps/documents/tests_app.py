@@ -19,7 +19,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from .apps import _should_run_startup_recovery, recover_stuck_documents
-from .models import Annotation, Document, DocumentShare, Tag
+from .models import Annotation, Document, DocumentShare, RelatedDocument, Tag
 from .services import webhook_service
 from .services.pdf_metadata_service import apply_pdf_metadata_to_document, is_raw_title
 
@@ -901,6 +901,25 @@ class RelatedAndChunksTests(_SharedFixture):
         other = Document.objects.create(owner=self.owner, title="Other")
         self.assertEqual(c.post(url, {"related_document_id": other.id, "relation_type": "x" * 51},
                                 format="json").status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_related_list_shows_a_paper_once_when_both_directions_exist(self):
+        other = Document.objects.create(owner=self.owner, title="Other")
+        RelatedDocument.objects.create(document_1=self.doc, document_2=other)
+        RelatedDocument.objects.create(document_1=other, document_2=self.doc)
+        c = self._as(self.owner)
+        for source, target in ((self.doc, other), (other, self.doc)):
+            data = c.get(f"/api/v1/documents/{source.id}/related/").data
+            self.assertEqual([d["id"] for d in data], [target.id])
+
+    def test_related_reverse_link_is_not_stored_twice(self):
+        other = Document.objects.create(owner=self.owner, title="Other")
+        c = self._as(self.owner)
+        first = c.post(f"/api/v1/documents/{self.doc.id}/related/", {"related_document_id": other.id}, format="json")
+        reverse = c.post(f"/api/v1/documents/{other.id}/related/", {"related_document_id": self.doc.id}, format="json")
+        self.assertEqual((first.status_code, reverse.status_code),
+                         (status.HTTP_201_CREATED, status.HTTP_201_CREATED))
+        self.assertEqual(reverse.data["id"], first.data["id"])
+        self.assertEqual(RelatedDocument.objects.count(), 1)
 
     def test_chunk_parameters_validated(self):
         doc = Document.objects.create(owner=self.owner, title="T", extra="Some abstract text " * 30)
