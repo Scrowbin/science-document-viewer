@@ -67,6 +67,20 @@ class AuthTestCase(TestCase):
         self.assertIn("created_at", response.data)
         self.assertIn("date_joined", response.data)
 
+    def test_profile_returns_the_saved_institution(self):
+        self.client.force_authenticate(user=self.test_user)
+        self.assertEqual(self.client.get(self.me_url).data.get("institution"), "cbt university")
+        blank = User.objects.create_user(username="noinst", email="noinst@example.com", password="Password123!")
+        self.client.force_authenticate(user=blank)
+        self.assertEqual(self.client.get(self.me_url).data.get("institution"), "")
+        self.client.force_authenticate(user=None)
+        response = self.client.post(self.register_url, {
+            "username": "withinst", "email": "withinst@example.com",
+            "password": "StrongPassword123!", "institution": "TDTU",
+        }, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["user"].get("institution"), "TDTU")
+
     def test_token_refresh(self):
         login_resp = self.client.post(
             self.login_url,

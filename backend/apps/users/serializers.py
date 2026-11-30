@@ -49,4 +49,4 @@ class UserSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ("id", "username", "email", "date_joined", "created_at")
+        fields = ("id", "username", "email", "institution", "date_joined", "created_at")

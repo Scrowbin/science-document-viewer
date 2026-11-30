@@ -7,13 +7,28 @@ export interface TokenResponse {
   refresh: string;
 }
 
-export interface RegisterResponse {
-  user: {
-    id: string | number;
-    username: string;
-    email: string;
-    date_joined?: string;
+interface ProfileResponse {
+  id: string | number;
+  username: string;
+  email: string;
+  institution?: string;
+  date_joined?: string;
+}
+
+/** Profile as stored by the backend; an empty institution stays empty (the user menu hides it). */
+function mapProfile(profile: ProfileResponse): User {
+  return {
+    id: String(profile.id),
+    name: profile.username,
+    email: profile.email,
+    institution: profile.institution || '',
+    role: 'Researcher',
+    createdAt: profile.date_joined || new Date().toISOString(),
   };
+}
+
+export interface RegisterResponse {
+  user: ProfileResponse;
   tokens: {
     access: string;
     refresh: string;
@@ -38,15 +53,8 @@ export const authApi = {
     localStorage.setItem('scidocs_refresh_token', tokens.refresh);
 
     // Fetch user details with the newly acquired token
-    const meRes = await apiClient.get<{ id: string | number; username: string; email: string }>('/auth/me/');
-    const user: User = {
-      id: String(meRes.data.id),
-      name: meRes.data.username,
-      email: meRes.data.email,
-      institution: 'Academic Researcher',
-      role: 'Researcher',
-      createdAt: new Date().toISOString(),
-    };
+    const meRes = await apiClient.get<ProfileResponse>('/auth/me/');
+    const user = mapProfile(meRes.data);
 
     localStorage.setItem('scidocs_auth_user', JSON.stringify(user));
     return { user, tokens };
@@ -68,14 +76,7 @@ export const authApi = {
     localStorage.setItem('scidocs_auth_token', tokens.access);
     localStorage.setItem('scidocs_refresh_token', tokens.refresh);
 
-    const user: User = {
-      id: String(registeredUser.id),
-      name: registeredUser.username,
-      email: registeredUser.email,
-      institution: data.institution || 'Academic Institution',
-      role: 'Researcher',
-      createdAt: registeredUser.date_joined || new Date().toISOString(),
-    };
+    const user = mapProfile(registeredUser);
 
     localStorage.setItem('scidocs_auth_user', JSON.stringify(user));
     return { user, tokens };
@@ -85,16 +86,8 @@ export const authApi = {
    * Get current authenticated user details.
    */
   async getMe(): Promise<User> {
-    const res = await apiClient.get<{ id: string | number; username: string; email: string; date_joined?: string }>('/auth/me/');
-    const user: User = {
-      id: String(res.data.id),
-      name: res.data.username,
-      email: res.data.email,
-      institution: 'Academic Researcher',
-      role: 'Researcher',
-      createdAt: res.data.date_joined || new Date().toISOString(),
-    };
-    return user;
+    const res = await apiClient.get<ProfileResponse>('/auth/me/');
+    return mapProfile(res.data);
   },
 
   /**
