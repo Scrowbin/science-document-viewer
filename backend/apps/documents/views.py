@@ -304,7 +304,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
         elif section == "unfiled":
             queryset = queryset.filter(primary_collection__isnull=True)
 
-        queryset = queryset.select_related("owner", "primary_collection").prefetch_related("authors", "tags")
+        queryset = queryset.select_related("owner", "primary_collection").prefetch_related("documentauthor_set__author", "tags")
         if self.action != "list":  # only the detail serializer renders domains
             queryset = queryset.prefetch_related("domains")
         return queryset
@@ -798,7 +798,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
                 Document.objects.filter(visible_documents_q(request.user), id__in=all_related_ids)
                 .distinct()
                 .select_related("primary_collection")
-                .prefetch_related("authors", "tags")
+                .prefetch_related("documentauthor_set__author", "tags")
             )
             return Response(
                 DocumentListSerializer(
@@ -1247,7 +1247,7 @@ class SharedWithMeView(views.APIView):
             .exclude(owner=user)
             .distinct()
             .select_related("owner", "primary_collection")
-            .prefetch_related("authors", "tags")
+            .prefetch_related("documentauthor_set__author", "tags")
         )
 
         return Response(

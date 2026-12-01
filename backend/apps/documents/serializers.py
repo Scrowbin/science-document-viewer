@@ -94,6 +94,13 @@ class FileUrlMixin:
         return None
 
 
+def ordered_authors(document):
+    """Authors in their saved order. `document.authors` ignores it: the order is on the link rows.
+    Prefetch "documentauthor_set__author" to avoid one query per document."""
+    links = sorted(document.documentauthor_set.all(), key=lambda link: (link.author_order, link.id))
+    return [link.author for link in links]
+
+
 class DocumentListSerializer(FileUrlMixin, serializers.ModelSerializer):
     authors = serializers.SerializerMethodField()
     tags = serializers.SlugRelatedField(many=True, read_only=True, slug_field='name')
@@ -114,7 +121,7 @@ class DocumentListSerializer(FileUrlMixin, serializers.ModelSerializer):
         )
 
     def get_authors(self, obj):
-        return [str(a) for a in obj.authors.all()]
+        return [str(a) for a in ordered_authors(obj)]
 
 class DocumentDetailSerializer(FileUrlMixin, serializers.ModelSerializer):
     authors = serializers.SerializerMethodField()
@@ -140,7 +147,7 @@ class DocumentDetailSerializer(FileUrlMixin, serializers.ModelSerializer):
     def get_authors(self, obj):
         return [
             {'first_name': a.first_name, 'last_name': a.last_name, 'full_name': str(a)}
-            for a in obj.authors.all()
+            for a in ordered_authors(obj)
         ]
 
     def get_user_permission(self, obj):

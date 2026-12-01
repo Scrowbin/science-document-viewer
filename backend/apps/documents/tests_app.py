@@ -1175,6 +1175,49 @@ class DocumentListTests(_SharedFixture):
         self.assertEqual({k: row[k] for k in fields}, fields)
 
 
+class AuthorOrderTests(_SharedFixture):
+    """Citations depend on the author order, so it must be the saved one everywhere."""
+
+    def setUp(self):
+        super().setUp()
+        self.c = self._as(self.owner)
+        # The same author rows, created earlier in another order.
+        self._create("Earlier", ["Zed Last", "Amy First", "Mid Dle"])
+
+    def _create(self, title, names):
+        resp = self.c.post("/api/v1/documents/", {"title": title, "author_names": names}, format="json")
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+        return resp.data["id"]
+
+    def _assert_order(self, doc_id, names):
+        detail = self.c.get(f"/api/v1/documents/{doc_id}/").data
+        self.assertEqual([a["full_name"] for a in detail["authors"]], names)
+        row = next(d for d in self.c.get("/api/v1/documents/").data if d["id"] == doc_id)
+        self.assertEqual(row["authors"], names)
+
+    def test_order_of_a_new_document(self):
+        names = ["Mid Dle", "Amy First", "Zed Last"]
+        self._assert_order(self._create("Order", names), names)
+
+    def test_order_after_reordering_and_duplicating(self):
+        doc_id = self._create("Order", ["Mid Dle", "Amy First", "Zed Last"])
+        names = ["New Person", "Zed Last", "Amy First"]
+        resp = self.c.patch(f"/api/v1/documents/{doc_id}/", {"author_names": names}, format="json")
+        self.assertEqual([a["full_name"] for a in resp.data["authors"]], names)
+        self._assert_order(doc_id, names)
+        copy_id = self.c.post(f"/api/v1/documents/{doc_id}/duplicate/").data["id"]
+        self._assert_order(copy_id, names)
+
+    def test_order_in_documents_shared_with_me(self):
+        names = ["Mid Dle", "Amy First", "Zed Last"]
+        doc_id = self._create("Order", names)
+        reader = User.objects.create_user(
+            username="order_reader", email="order_reader@example.com", password="Probe-pass-123")
+        DocumentShare.objects.create(document_id=doc_id, shared_with_user=reader, permission="VIEW")
+        rows = self._as(reader).get("/api/v1/shares/shared-with-me/").data
+        self.assertEqual(next(d for d in rows if d["id"] == doc_id)["authors"], names)
+
+
 class MalformedRequestTests(_SharedFixture):
     """Malformed input gets a 4xx answer, never a server error."""
 
