@@ -127,9 +127,11 @@ export function useAnnotations(
     const load = async () => {
       for (;;) {
         // A list read before a change reaches the server would bring back its old state.
-        await Promise.allSettled(
-          [...unfinished.current.values()].filter((c) => c.docId === docId).map((c) => c.done),
-        );
+        for (;;) {
+          const waiting = [...unfinished.current.values()].filter((c) => c.docId === docId);
+          if (waiting.length === 0) break;
+          await Promise.allSettled(waiting.map((c) => c.done));
+        }
         if (cancelled) return null;
         // Saved before this request: if the answer lacks one of these, it was deleted.
         const savedBefore = new Set(serverIds.current.keys());

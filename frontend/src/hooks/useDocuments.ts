@@ -251,6 +251,47 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
     setDocuments((prev) => prev.map((d) => (d.id === doc.id ? doc : d)));
   }, []);
 
+  /** Newest unfinished save of each document; later saves and detail requests wait for it. */
+  const unfinishedSaves = useRef(new Map<string, Promise<unknown>>());
+  /** Saves started per document, to notice one started while its detail is loading. */
+  const saveCounts = useRef(new Map<string, number>());
+  /** What the server has for documents with unfinished saves (the rollback target). */
+  const lastSaved = useRef(new Map<string, Document>());
+
+  /**
+   * Shows `optimistic` at once and saves it. Saves of one document run in order: each sends whole
+   * lists (tags, authors), so an older one arriving last would drop the newer change. Only the
+   * last one updates the screen: with its answer, or with the last saved version if it failed.
+   */
+  const saveDocument = useCallback(async (optimistic: Document, send: () => Promise<Document>) => {
+    const id = optimistic.id;
+    const previous = findDoc(id);
+    if (previous && !lastSaved.current.has(id)) lastSaved.current.set(id, previous);
+    replaceDoc(optimistic);
+
+    const earlier = unfinishedSaves.current.get(id);
+    const request = earlier ? earlier.then(send, send) : send();
+    unfinishedSaves.current.set(id, request);
+    saveCounts.current.set(id, (saveCounts.current.get(id) ?? 0) + 1);
+    const isLast = () => unfinishedSaves.current.get(id) === request;
+    try {
+      const updated = await request;
+      // The PATCH response may not carry every field (e.g. user_permission); keep what we knew.
+      const saved = { ...updated, userPermission: updated.userPermission ?? optimistic.userPermission };
+      lastSaved.current.set(id, saved);
+      if (isLast()) replaceDoc(saved);
+    } catch (err) {
+      const saved = lastSaved.current.get(id);
+      if (saved && isLast()) replaceDoc(saved);
+      throw err;
+    } finally {
+      if (isLast()) {
+        unfinishedSaves.current.delete(id);
+        lastSaved.current.delete(id);
+      }
+    }
+  }, [findDoc, replaceDoc]);
+
   // Fetch live documents on mount / reload
   useEffect(() => {
     let isMounted = true;
@@ -301,8 +342,18 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
   /** Re-fetch one document's detail (includes rag_status and user_permission). */
   const refreshDocument = useCallback(async (docId: string) => {
     try {
-      const fresh = await documentsApi.getDocument(docId);
-      replaceDoc(fresh);
+      for (;;) {
+        // A detail read before a save reaches the server would bring back the old values.
+        while (unfinishedSaves.current.has(docId)) {
+          await unfinishedSaves.current.get(docId)?.catch(() => undefined);
+        }
+        const saves = saveCounts.current.get(docId);
+        const fresh = await documentsApi.getDocument(docId);
+        if (saveCounts.current.get(docId) === saves) {
+          replaceDoc(fresh);
+          return;
+        }
+      }
     } catch (err) {
       if (axios.isAxiosError(err) && err.response?.status === 404) {
         setDocuments((prev) => prev.filter((d) => d.id !== docId));
@@ -385,20 +436,16 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
       // Nothing to save (e.g. only read-only fields differ).
       return true;
     }
-    replaceDoc(updatedDoc);
     try {
-      const updated = await documentsApi.updateDocument(updatedDoc.id, patch);
-      // The PATCH response may not carry every field (e.g. user_permission); keep what we knew.
-      replaceDoc({ ...updated, userPermission: updated.userPermission ?? updatedDoc.userPermission });
+      await saveDocument(updatedDoc, () => documentsApi.updateDocument(updatedDoc.id, patch));
       showToast('Metadata updated');
       return true;
     } catch (err) {
       console.warn('Metadata update failed, rolling back:', err);
-      if (previous) replaceDoc(previous);
       showToast(describeApiError(err, 'Failed to save metadata'), 'error');
       return false;
     }
-  }, [findDoc, replaceDoc, showToast]);
+  }, [findDoc, saveDocument, showToast]);
 
   const handleDuplicateDocument = useCallback(async (doc: Document): Promise<Document | null> => {
     try {
@@ -494,27 +541,21 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
     collectionId: string | null,
     collectionName: string | null
   ) => {
-    const previous = findDoc(docId);
-    setDocuments((prev) =>
-      prev.map((d) =>
-        d.id === docId
-          ? {
-              ...d,
-              collectionId,
-              metadata: { ...d.metadata, documentGroups: collectionName ? [collectionName] : [] },
-            }
-          : d
-      )
-    );
+    const doc = findDoc(docId);
+    if (!doc) return;
+    const moved: Document = {
+      ...doc,
+      collectionId,
+      metadata: { ...doc.metadata, documentGroups: collectionName ? [collectionName] : [] },
+    };
     try {
-      await documentsApi.setDocumentCollection(docId, collectionId);
+      await saveDocument(moved, () => documentsApi.setDocumentCollection(docId, collectionId));
       showToast(collectionName ? `Added to "${collectionName}"` : 'Removed from collection');
     } catch (err) {
       console.warn('Collection assignment failed, rolling back:', err);
-      if (previous) replaceDoc(previous);
       showToast(describeApiError(err, 'Failed to update collection'), 'error');
     }
-  }, [findDoc, replaceDoc, showToast]);
+  }, [findDoc, saveDocument, showToast]);
 
   const handleAddTagToDocument = useCallback(async (docId: string, tagName: string) => {
     const cleanTag = tagName.trim();

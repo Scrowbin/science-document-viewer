@@ -346,6 +346,22 @@ export function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [panelDocId, activePdfDocId, panelDocHasDetail, activePdfDocHasDetail, refreshDocument]);
 
+  /**
+   * Opens the edit form once the full detail is there. The list leaves out some fields (domains,
+   * abstract, ...): an early form would show them empty, and adding a domain would drop the saved ones.
+   */
+  const startEditing = useCallback(async (doc: Document) => {
+    if (!doc.userPermission) {
+      try {
+        await refreshDocument(doc.id);
+      } catch (err) {
+        showToast(describeApiError(err, 'Could not load the details to edit'), 'error');
+        return;
+      }
+    }
+    setEditingDocId(doc.id);
+  }, [refreshDocument, showToast]);
+
   // ─── Tab Handlers ─────────────────────────────────────────────────────────
   const activateTab = useCallback((tab: AppTab) => {
     setActiveTabId(tab.id);
@@ -923,7 +939,7 @@ export function HomePage() {
                   onRestoreDoc={(id) => void handleRestoreDocument(id)}
                   onEditDoc={(doc) => {
                     selectOnly(doc.id);
-                    setEditingDocId(doc.id);
+                    void startEditing(doc);
                   }}
                   onDuplicateDoc={(doc) => {
                     void handleDuplicateDocument(doc).then((cloned) => {
@@ -976,7 +992,10 @@ export function HomePage() {
             document={panelDoc}
             annotationsState={annotationsState}
             isEditing={Boolean(panelDoc && editingDocId === panelDoc.id)}
-            onToggleEdit={(editing) => setEditingDocId(editing && panelDoc ? panelDoc.id : null)}
+            onToggleEdit={(editing) => {
+              if (editing && panelDoc) void startEditing(panelDoc);
+              else setEditingDocId(null);
+            }}
             onUpdateDocument={handleUpdateDocument}
             collections={collections}
             onSetCollection={handleAddToCollection}
