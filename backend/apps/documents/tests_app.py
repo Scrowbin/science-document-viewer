@@ -492,6 +492,85 @@ class RunIngestionTests(TestCase):
         self.assertEqual(self.doc.rag_status, "FAILED")
 
 
+class IngestionWhileDocumentChangesTests(_MediaTestCase):
+    """The document is deleted, or its PDF replaced or removed, before or during its indexing job."""
+
+    def setUp(self):
+        super().setUp()
+        self.doc = self._doc_with_file(title="Changing paper")
+        self.path = self.doc.file.path
+
+    def _run(self, during=None, result=(5, object())):
+        def fake_ingest(doc_id, file_path, strategy=None):
+            if during:
+                during()
+            return result
+
+        base = "apps.documents.services.rag_service."
+        with patch(base + "ingest_document", side_effect=fake_ingest) as ingest, \
+                patch(base + "delete_document_qdrant_data") as purge, \
+                patch(base + "evict_rag_instance") as evict:
+            ok = webhook_service.run_ingestion(self.doc.id, self.path)
+        return ok, ingest, purge, evict
+
+    def _replace(self):
+        doc = Document.objects.get(id=self.doc.id)
+        doc.file.save("replacement.pdf", SimpleUploadedFile("replacement.pdf", PDF_BYTES), save=False)
+        Document.objects.filter(id=doc.id).update(file=doc.file.name, rag_status="PENDING")
+
+    def _status(self):
+        return Document.objects.get(id=self.doc.id).rag_status
+
+    def test_unchanged_document_is_indexed(self):
+        ok, _, purge, _ = self._run()
+        self.assertTrue(ok)
+        self.assertEqual(self._status(), "INDEXED")
+        purge.assert_not_called()
+
+    def test_deleted_before_the_job_starts(self):
+        doc_id = self.doc.id
+        Document.objects.filter(id=doc_id).delete()
+        ok, ingest, _, _ = self._run()
+        self.assertFalse(ok)
+        ingest.assert_not_called()
+
+    def test_deleted_while_indexing_leaves_no_index(self):
+        doc_id = self.doc.id
+        for result in ((5, object()), (0, None)):
+            with self.subTest(result=result[0]):
+                Document.objects.update_or_create(
+                    id=doc_id, defaults={"owner": self.owner, "title": "x", "file": self.doc.file.name})
+                ok, _, purge, evict = self._run(lambda: Document.objects.filter(id=doc_id).delete(), result)
+                self.assertFalse(ok)
+                purge.assert_called_once_with(doc_id)
+                evict.assert_called_once_with(doc_id)
+
+    def test_replaced_before_the_job_starts(self):
+        self._replace()
+        ok, ingest, purge, _ = self._run()
+        self.assertFalse(ok)
+        ingest.assert_not_called()
+        purge.assert_not_called()
+        self.assertEqual(self._status(), "PENDING")  # the replacement has its own job
+
+    def test_replaced_while_indexing_keeps_the_new_status(self):
+        for result in ((5, object()), (0, None)):  # the old job succeeds or fails
+            with self.subTest(result=result[0]):
+                self.doc.refresh_from_db()
+                self.path = self.doc.file.path
+                ok, _, purge, _ = self._run(self._replace, result)
+                self.assertFalse(ok)
+                purge.assert_not_called()
+                self.assertEqual(self._status(), "PENDING")
+
+    def test_removed_while_indexing_leaves_no_index(self):
+        ok, _, purge, evict = self._run(lambda: Document.objects.filter(id=self.doc.id).update(file=""))
+        self.assertFalse(ok)
+        purge.assert_called_once_with(self.doc.id)
+        evict.assert_called_once_with(self.doc.id)
+        self.assertEqual(self._status(), "PENDING")  # the default for a document without a PDF
+
+
 class StartupRecoveryTests(TestCase):
     def test_guard(self):
         runserver = ["manage.py", "runserver"]

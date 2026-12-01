@@ -85,14 +85,57 @@ def _notify_webhook(document_id: int, file_path: str, title: str, owner_id: Opti
         logger.warning("RAG webhook POST to %s failed for document %s: %s", webhook_url, document_id, e)
 
 
+def _stored_file(document_id: int) -> Optional[str]:
+    """Stored file name of the document ('' without a PDF), or None when the document was deleted."""
+    from ..models import Document as DocModel
+
+    row = DocModel.objects.filter(id=document_id).values_list("file", flat=True)[:1]
+    return next((name or "" for name in row), None)
+
+
+def _is_stored_at(file_name: str, file_path: str) -> bool:
+    from ..models import Document as DocModel
+
+    stored = DocModel._meta.get_field("file").storage.path(file_name)
+    return os.path.normcase(os.path.abspath(stored)) == os.path.normcase(os.path.abspath(file_path))
+
+
+def _changed_during_ingestion(document_id: int, file_name: str) -> bool:
+    """
+    True when the document was deleted or its PDF replaced or removed while `file_name` was indexed, so
+    this job must not set its status. A replacement PDF has its own queued job, which rebuilds the index;
+    without a PDF, the index this job may have written is deleted.
+    """
+    from ..models import Document as DocModel
+    from .rag_service import delete_document_qdrant_data, evict_rag_instance
+
+    current = _stored_file(document_id)
+    if current == file_name:
+        return False
+    if not current:
+        logger.info("Document %s lost its PDF or was deleted while indexing; removing its index", document_id)
+        for cleanup in (delete_document_qdrant_data, evict_rag_instance):
+            try:
+                cleanup(document_id)
+            except Exception as e:
+                logger.warning("Index cleanup failed for document %s: %s", document_id, e)
+        DocModel.objects.filter(id=document_id, file="").update(rag_status="PENDING")
+    return True
+
+
 def run_ingestion(document_id: int, file_path: str, title: str = "", owner_id: Optional[int] = None) -> bool:
     """
     Runs one ingestion synchronously in the calling thread:
       INDEXING -> chunk, embed, write to Qdrant -> INDEXED (or FAILED on any error).
-    Returns True on success.
+    Returns True on success. A job whose document was deleted, or whose PDF was replaced, is skipped.
     """
     from ..models import Document as DocModel
     from .rag_service import ingest_document
+
+    file_name = _stored_file(document_id)
+    if file_name is None or (file_name and file_path and not _is_stored_at(file_name, file_path)):
+        logger.info("Skipping outdated indexing job for document %s", document_id)
+        return False
 
     try:
         DocModel.objects.filter(id=document_id).update(rag_status="INDEXING")
@@ -111,6 +154,8 @@ def run_ingestion(document_id: int, file_path: str, title: str = "", owner_id: O
                 f"Background ingestion produced 0 chunks for document {document_id} from {file_path}"
             )
 
+        if _changed_during_ingestion(document_id, file_name):
+            return False
         DocModel.objects.filter(id=document_id).update(rag_status="INDEXED")
         success = True
         logger.info(
@@ -120,6 +165,8 @@ def run_ingestion(document_id: int, file_path: str, title: str = "", owner_id: O
     except Exception as e:
         logger.error("Background RAG ingestion failed for document %s: %s", document_id, e, exc_info=True)
         try:
+            if _changed_during_ingestion(document_id, file_name):
+                return False
             DocModel.objects.filter(id=document_id).update(rag_status="FAILED")
         except Exception as db_err:
             logger.error("Failed to record rag_status=FAILED for document %s: %s", document_id, db_err)
