@@ -350,6 +350,12 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
         showToast('Moved document to Trash');
       }
     } catch (err) {
+      if (axios.isAxiosError(err) && err.response?.status === 404) {
+        // Deleted, or no longer shared, in the meantime: putting it back would show a dead row.
+        setDocuments((prev) => prev.filter((d) => d.id !== docId));
+        showToast('This document is no longer available, so it was removed from the list');
+        return;
+      }
       console.warn('Delete/trash failed, rolling back:', err);
       setDocuments((prev) =>
         permanent
