@@ -21,7 +21,7 @@ import {
 } from 'react-icons/fa6';
 import { AiChatPanel } from '../AiChatPanel/AiChatPanel';
 import { AnnotationsList } from '../PdfViewer/AnnotationsList';
-import { useAnnotations } from '../PdfViewer/useAnnotations';
+import type { AnnotationsState } from '../PdfViewer/useAnnotations';
 import { FloatingTagTooltip } from '../common/FloatingTagTooltip';
 import { useTagTooltip } from '../../hooks/useTagTooltip';
 import { flattenCollections } from '../../utils/collections';
@@ -62,6 +62,8 @@ function isSafeHttpUrl(value: string): boolean {
 
 export interface MetadataPanelProps {
   document: Document | null;
+  /** Annotations of this document, shared with the PDF viewer. */
+  annotationsState: AnnotationsState;
   isEditing?: boolean;
   onToggleEdit?: (editing: boolean) => void;
   /** Resolves to true when the server accepted the change (false keeps the editor open). */
@@ -105,6 +107,7 @@ function readTabOrder(): PanelTabKey[] {
  */
 export const MetadataPanel: React.FC<MetadataPanelProps> = ({
   document,
+  annotationsState,
   isEditing = false,
   onToggleEdit,
   onUpdateDocument,
@@ -120,7 +123,7 @@ export const MetadataPanel: React.FC<MetadataPanelProps> = ({
   const [activeTab, setActiveTab] = useState<PanelTabKey>('metadata');
   const [tabOrder, setTabOrder] = useState<PanelTabKey[]>(readTabOrder);
   const [draggedTab, setDraggedTab] = useState<PanelTabKey | null>(null);
-  const { annotations, remove: deleteAnnotation } = useAnnotations(document?.id ?? '');
+  const { annotations, remove: deleteAnnotation } = annotationsState;
   const [syncedFrom, setSyncedFrom] = useState<{ doc: Document | null; editing: boolean }>({
     doc: document,
     editing: isEditing,

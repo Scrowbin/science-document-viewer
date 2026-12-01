@@ -11,10 +11,13 @@ export type NewAnnotation = Pick<Annotation, 'page_number' | 'type' | 'color' | 
 /** A user-visible sync failure (the optimistic change has already been rolled back). */
 export interface AnnotationError {
   id: number;
+  /** Document the failed change belongs to. */
+  docId: string;
   message: string;
 }
 
 const TEMP_PREFIX = 'tmp-';
+const NO_ANNOTATIONS: Annotation[] = [];
 
 /** Ids the server has not assigned yet (current temp ids and the legacy `anno-`/`note-` ones). */
 export function isTemporaryId(id: AnnotationId | undefined): boolean {
@@ -68,9 +71,18 @@ const kindLabel = (a: Pick<Annotation, 'type'>) => (a.type === 'note' ? 'note' :
  *
  * New annotations keep a collision-free local id (`tmp-<uuid>`). Updates and deletes on it are
  * chained on the create request and sent with the server id once the create call returns.
+ *
+ * Used once (HomePage) and shared by the viewer and the side panel, so both show the same list.
+ * Each document has its own list: a late response or rollback only changes the document it
+ * belongs to, and another document's annotations are never shown while a list is loading.
  */
 export function useAnnotations(docId: string) {
-  const [annotations, setAnnotations] = useState<Annotation[]>([]);
+  const [byDoc, setByDoc] = useState<Record<string, Annotation[] | undefined>>({});
+  const setAnnotations = useCallback(
+    (change: (prev: Annotation[]) => Annotation[]) =>
+      setByDoc((prev) => ({ ...prev, [docId]: change(prev[docId] ?? NO_ANNOTATIONS) })),
+    [docId],
+  );
   const [error, setError] = useState<AnnotationError | null>(null);
   const pendingCreates = useRef(new Map<string, Promise<AnnotationId | null>>());
   /** tempId -> server id, once the create call has returned. */
@@ -89,14 +101,16 @@ export function useAnnotations(docId: string) {
     console.warn(message, err);
     if (!mounted.current) return;
     errorSeq.current += 1;
-    setError({ id: errorSeq.current, message });
-  }, []);
+    setError({ id: errorSeq.current, docId, message });
+  }, [docId]);
 
   const dismissError = useCallback(() => setError(null), []);
 
   useEffect(() => {
     if (!docId) return;
     let cancelled = false;
+    // Saved before this request: if the answer lacks one of these, it was deleted.
+    const savedBefore = new Set(serverIds.current.keys());
     annotationsApi
       .getDocumentAnnotations(docId)
       .then((data) => {
@@ -107,7 +121,7 @@ export function useAnnotations(docId: string) {
         setAnnotations((prev) => [
           ...fetched,
           ...prev.filter((a) => {
-            if (typeof a.id !== 'string' || !isTemporaryId(a.id)) return false;
+            if (typeof a.id !== 'string' || !isTemporaryId(a.id) || savedBefore.has(a.id)) return false;
             const sid = serverIds.current.get(a.id);
             return sid === undefined || !fetchedIds.has(String(sid));
           }),
@@ -119,7 +133,7 @@ export function useAnnotations(docId: string) {
     return () => {
       cancelled = true;
     };
-  }, [docId, report]);
+  }, [docId, report, setAnnotations]);
 
   /** Runs `op` with the server id, waiting for a pending create if needed. */
   const withServerId = useCallback((id: AnnotationId, op: (serverId: AnnotationId) => Promise<unknown>) => {
@@ -140,7 +154,7 @@ export function useAnnotations(docId: string) {
       }
       return next;
     });
-  }, []);
+  }, [setAnnotations]);
 
   const create = useCallback(
     (input: NewAnnotation): string => {
@@ -188,7 +202,7 @@ export function useAnnotations(docId: string) {
       pendingCreates.current.set(tempId, request);
       return tempId;
     },
-    [docId, report],
+    [docId, report, setAnnotations],
   );
 
   const update = useCallback(
@@ -214,7 +228,7 @@ export function useAnnotations(docId: string) {
         report(`Couldn't save the change to this ${previous ? kindLabel(previous) : 'annotation'}; it was undone.`, err);
       });
     },
-    [withServerId, report],
+    [withServerId, report, setAnnotations],
   );
 
   const removeMany = useCallback(
@@ -244,10 +258,20 @@ export function useAnnotations(docId: string) {
         );
       });
     },
-    [docId, withServerId, restore, report],
+    [docId, withServerId, restore, report, setAnnotations],
   );
 
   const remove = useCallback((id: AnnotationId) => removeMany([id]), [removeMany]);
 
-  return { annotations: docId ? annotations : [], create, update, remove, removeMany, error, dismissError };
+  return {
+    annotations: (docId ? byDoc[docId] : undefined) ?? NO_ANNOTATIONS,
+    create,
+    update,
+    remove,
+    removeMany,
+    error: error?.docId === docId ? error : null,
+    dismissError,
+  };
 }
+
+export type AnnotationsState = ReturnType<typeof useAnnotations>;

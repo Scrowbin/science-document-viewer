@@ -25,6 +25,7 @@ import { PdfViewer } from '../../components/PdfViewer/PdfViewer';
 import { MetadataPanel } from '../../components/MetadataPanel/MetadataPanel';
 import { DoiModal } from '../../components/DoiModal/DoiModal';
 import { UploadModal } from '../../components/UploadModal/UploadModal';
+import { useAnnotations } from '../../components/PdfViewer/useAnnotations';
 import { ChunkInspectorModal } from '../../components/ChunkInspectorModal/ChunkInspectorModal';
 import { ShareModal, type ShareTarget } from '../../components/ShareModal/ShareModal';
 import { UserMenu } from '../../components/UserMenu/UserMenu';
@@ -307,6 +308,8 @@ export function HomePage() {
 
   /** Document shown in the metadata panel. */
   const panelDoc = isLibraryView ? visibleSoleDoc : activePdfDoc;
+  // One list for both: whenever the viewer is shown, the panel shows the same document.
+  const annotationsState = useAnnotations(panelDoc?.id ?? '');
   const isMultiSelection = isLibraryView && visibleSelectedIds.length > 1;
   const isTrashView = activeNavId === 'trash';
 
@@ -944,6 +947,7 @@ export function HomePage() {
             ) : activePdfDoc ? (
               <PdfViewer
                 document={activePdfDoc}
+                annotationsState={annotationsState}
                 onFileAttached={refreshDocument}
                 onInspectChunks={setInspectingDoc}
                 jumpRequest={jumpRequest && jumpRequest.docId === activePdfDoc.id ? jumpRequest : null}
@@ -966,6 +970,7 @@ export function HomePage() {
 
           <MetadataPanel
             document={panelDoc}
+            annotationsState={annotationsState}
             isEditing={Boolean(panelDoc && editingDocId === panelDoc.id)}
             onToggleEdit={(editing) => setEditingDocId(editing && panelDoc ? panelDoc.id : null)}
             onUpdateDocument={handleUpdateDocument}

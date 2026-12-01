@@ -11,7 +11,7 @@ import { describeApiError } from '../../hooks/useDocuments';
 import { resolveFileUrl } from './pdfAssets';
 import { usePdfDocument, type PdfSource } from './usePdfDocument';
 import { useZoom, type ZoomMode } from './useZoom';
-import { useAnnotations, type AnnotationId } from './useAnnotations';
+import type { AnnotationId, AnnotationsState } from './useAnnotations';
 import { useFind } from './useFind';
 import { PdfPages } from './PdfPages';
 import { ViewerToolbar } from './ViewerToolbar';
@@ -50,6 +50,8 @@ import {
 
 export interface PdfViewerProps {
   document: Document;
+  /** Annotations of this document, shared with the side panel. */
+  annotationsState: AnnotationsState;
   /** Called after a PDF was uploaded for a metadata-only entry. */
   onFileAttached?: (docId: string) => void | Promise<void>;
   /** Open the Chunk Inspector modal for this document. */
@@ -58,8 +60,8 @@ export interface PdfViewerProps {
   jumpRequest?: { page: number; source?: ChatSource; seq: number } | null;
 }
 
-export const PdfViewer: React.FC<PdfViewerProps> = ({ document: doc, onFileAttached, onInspectChunks, jumpRequest }) => {
-  return <PdfViewerInner key={doc.id} doc={doc} onFileAttached={onFileAttached} onInspectChunks={onInspectChunks} jumpRequest={jumpRequest} />;
+export const PdfViewer: React.FC<PdfViewerProps> = ({ document: doc, annotationsState, onFileAttached, onInspectChunks, jumpRequest }) => {
+  return <PdfViewerInner key={doc.id} doc={doc} annotationsState={annotationsState} onFileAttached={onFileAttached} onInspectChunks={onInspectChunks} jumpRequest={jumpRequest} />;
 };
 
 // ─── Per-document view memory (page + zoom survive tab switches) ────────────
@@ -127,6 +129,7 @@ interface CitationState {
 
 interface InnerProps {
   doc: Document;
+  annotationsState: AnnotationsState;
   onFileAttached?: (docId: string) => void | Promise<void>;
   onInspectChunks?: (doc: Document) => void;
   jumpRequest?: { page: number; source?: ChatSource; seq: number } | null;
@@ -142,7 +145,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return !!el.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') || el.isContentEditable;
 }
 
-const PdfViewerInner: React.FC<InnerProps> = ({ doc, onFileAttached, onInspectChunks, jumpRequest }) => {
+const PdfViewerInner: React.FC<InnerProps> = ({ doc, annotationsState, onFileAttached, onInspectChunks, jumpRequest }) => {
   // ─── Source & loading ──────────────────────────────────────────────────────
   /** A PDF opened from disk is a read-only preview: notes and AI stay with the library document. */
   const [localFileOverride, setLocalFileOverride] = useState<string | null>(null);
@@ -341,7 +344,7 @@ const PdfViewerInner: React.FC<InnerProps> = ({ doc, onFileAttached, onInspectCh
     removeMany,
     error: annotationError,
     dismissError: dismissAnnotationError,
-  } = useAnnotations(doc.id);
+  } = annotationsState;
 
   const annotations = isLocalPreview ? NO_ANNOTATIONS : storedAnnotations;
 

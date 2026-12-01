@@ -727,7 +727,7 @@ export const AiChatPanel: React.FC<AiChatPanelProps> = ({
             id={`ai-chat-input-${docId}`}
             rows={1}
             className={styles.chatTextarea}
-            placeholder={blockReason ? BLOCK_PLACEHOLDER[blockReason] : 'Ask anything about this paper... (Enter to send)'}
+            placeholder={blockReason ? BLOCK_PLACEHOLDER[blockReason] : 'Ask anything about this paper...'}
             value={inputQuery}
             onChange={(e) => setInputQuery(e.target.value)}
             onKeyDown={handleKeyDown}
