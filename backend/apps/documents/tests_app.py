@@ -1003,6 +1003,82 @@ class PartialUpdateTests(_SharedFixture):
         self.assertIsNone(Document.objects.get(id=created.data["id"]).date)
 
 
+class MalformedRequestTests(_SharedFixture):
+    """Malformed input gets a 4xx answer, never a server error."""
+
+    def setUp(self):
+        super().setUp()
+        self.c = self._as(self.owner)
+        self.c.raise_request_exception = False  # report a crash as a 500 response
+
+    def test_body_that_is_not_a_json_object(self):
+        base = f"/api/v1/documents/{self.doc.id}"
+        for url in ("/api/v1/documents/", f"{base}/chat/", f"{base}/reindex/", f"{base}/related/",
+                    f"{base}/shares/", f"{base}/annotations/", "/api/v1/documents/bulk/",
+                    "/api/v1/metadata/lookup-doi/", "/api/v1/notes/", "/api/v1/collections/",
+                    "/api/v1/auth/logout/", "/api/v1/auth/register/", "/api/v1/auth/token/"):
+            for body in ([], ["x"], "text", 5):
+                with self.subTest(url=url, body=body):
+                    resp = self.c.post(url, body, format="json")
+                    self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_bulk_action_must_be_text(self):
+        for action in ([], [None], {}, {"a": 1}, 5, None):
+            with self.subTest(action=action):
+                resp = self.c.post("/api/v1/documents/bulk/", {"action": action, "ids": [self.doc.id]}, format="json")
+                self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_ids_outside_the_database_range(self):
+        base = f"/api/v1/documents/{self.doc.id}"
+        for big in ("9" * 30, "-" + "9" * 30, str(2 ** 63)):
+            for url in (f"/api/v1/documents/?collection_id={big}", f"{base}/chunks/?collection_id={big}",
+                        f"{base}/annotations/?page={big}", f"/api/v1/documents/rag-status/?ids={big}",
+                        f"/api/v1/notes/?document_id={big}", f"/api/v1/documents/{big}/",
+                        f"/api/v1/notes/{big}/", f"/api/v1/annotations/{big}/", f"/api/v1/collections/{big}/"):
+                with self.subTest(url=url):
+                    self.assertLess(self.c.get(url).status_code, 500)
+            for url in (f"{base}/shares/{big}/",):
+                with self.subTest(url=url):
+                    self.assertLess(self.c.delete(url).status_code, 500)
+            number = int(big)
+            for url, body in ((f"{base}/related/", {"related_document_id": number}),
+                              ("/api/v1/documents/bulk/", {"action": "trash", "ids": [number]}),
+                              ("/api/v1/documents/bulk/", {"action": "move", "ids": [self.doc.id], "collection_id": number}),
+                              ("/api/v1/notes/", {"title": "n", "document": number}),
+                              ("/api/v1/annotations/", {"document": number, "page_number": 1}),
+                              (f"{base}/annotations/", {"page_number": number, "type": "note", "rects": []}),
+                              ("/api/v1/collections/", {"name": "c", "parent": number})):
+                with self.subTest(url=url, body=body):
+                    self.assertLess(self.c.post(url, body, format="json").status_code, 500)
+
+    def test_null_characters_do_not_reach_postgres(self):
+        nul = "a\x00b"
+        for param in ("search", "tag", "section", "collection_id", "in_trash"):
+            with self.subTest(param=param):
+                self.assertLess(self.c.get("/api/v1/documents/", {param: nul}).status_code, 500)
+        base = f"/api/v1/documents/{self.doc.id}"
+        for field in ("title", "doi", "extra", "citation_key", "url", "language"):
+            with self.subTest(patch=field):
+                self.assertLess(self.c.patch(f"{base}/", {field: nul}, format="json").status_code, 500)
+        for field in ("tag_names", "domain_names", "author_names"):
+            with self.subTest(patch=field):
+                self.assertLess(self.c.patch(f"{base}/", {field: [nul]}, format="json").status_code, 500)
+        for url, body in (("/api/v1/documents/bulk/", {"action": "add_tag", "ids": [self.doc.id], "tag": nul}),
+                          ("/api/v1/documents/bulk/", {"action": "remove_tag", "ids": [self.doc.id], "tag": nul}),
+                          (f"{base}/shares/", {"shared_with_email": nul + "@example.com", "permission": "VIEW"}),
+                          (f"{base}/related/", {"related_document_id": self._other().id, "relation_type": nul}),
+                          (f"{base}/annotations/", {"page_number": 1, "type": "note", "rects": [{"x1": nul}]}),
+                          (f"{base}/annotations/", {"page_number": 1, "type": "note", "rects": [], "comment": nul}),
+                          ("/api/v1/notes/", {"title": nul}),
+                          ("/api/v1/collections/", {"name": nul}),
+                          ("/api/v1/auth/token/", {"username": nul, "password": "x"})):
+            with self.subTest(url=url, body=body):
+                self.assertLess(self.c.post(url, body, format="json").status_code, 500)
+
+    def _other(self):
+        return Document.objects.create(owner=self.owner, title="Other")
+
+
 class TagVisibilityTests(_SharedFixture):
     def test_tags_limited_to_accessible_documents(self):
         from .models import Tag

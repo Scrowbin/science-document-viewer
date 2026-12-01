@@ -5,6 +5,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView
 from django.contrib.auth import get_user_model
+from core.request_utils import request_object
 from .serializers import UserRegisterSerializer, UserSerializer
 from django.http import JsonResponse
 from django.contrib.auth.tokens import default_token_generator
@@ -65,7 +66,7 @@ class LogoutView(generics.GenericAPIView):
     permission_classes = (permissions.AllowAny,)
 
     def post(self, request, *args, **kwargs):
-        refresh_token = request.data.get("refresh")
+        refresh_token = request_object(request).get("refresh")
         if not refresh_token:
             return Response(
                 {"detail": "Refresh token is required."},

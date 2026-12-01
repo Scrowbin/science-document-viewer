@@ -62,6 +62,8 @@ from .services.rag_service import (
     evict_rag_instance,
 )
 
+from core.request_utils import reject_null_characters, request_object
+
 logger = logging.getLogger(__name__)
 
 MAX_QUESTION_LENGTH = 2000
@@ -277,11 +279,11 @@ class DocumentViewSet(viewsets.ModelViewSet):
                 | Q(collections__id=collection_id)
             )
 
-        tag = self.request.query_params.get("tag")
+        tag = reject_null_characters(self.request.query_params.get("tag"), "tag")
         if tag:
             queryset = queryset.filter(tags__name__iexact=tag)
 
-        search = self.request.query_params.get("search")
+        search = reject_null_characters(self.request.query_params.get("search"), "search")
         if search:
             queryset = queryset.filter(
                 Q(title__icontains=search)
@@ -379,7 +381,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
         """
         data = request.data if isinstance(request.data, dict) else {}
         action_name = data.get("action")
-        if action_name not in BULK_ACTIONS:
+        if not isinstance(action_name, str) or action_name not in BULK_ACTIONS:
             return Response(
                 {"detail": f"action must be one of: {', '.join(sorted(BULK_ACTIONS))}."},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -417,6 +419,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
         if action_name in ("add_tag", "remove_tag"):
             tag_name = data.get("tag")
             tag_name = tag_name.strip() if isinstance(tag_name, str) else ""
+            reject_null_characters(tag_name, "tag")
             if not tag_name or len(tag_name) > 100:
                 return Response({"detail": "tag must be 1-100 characters."}, status=status.HTTP_400_BAD_REQUEST)
             if action_name == "add_tag":
@@ -619,7 +622,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
         if not_ready is not None:
             return not_ready
 
-        raw_question = request.data.get("question")
+        raw_question = request_object(request).get("question")
         question = raw_question.strip() if isinstance(raw_question, str) else ""
         if not question:
             return Response(
@@ -674,7 +677,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
         synchronously and report the chunk count, as before.
         """
         doc = self.get_object()
-        strategy = request.data.get("strategy") or request.query_params.get("strategy")
+        strategy = request_object(request).get("strategy") or request.query_params.get("strategy")
         # Validate BEFORE touching any cache or index (reindex_document evicts the cache first)
         if strategy is not None and strategy not in REINDEX_STRATEGIES:
             return Response(
@@ -802,7 +805,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
                 ).data
             )
 
-        target_id = request.data.get("related_document_id")
+        target_id = request_object(request).get("related_document_id")
         if target_id in (None, ""):
             return Response(
                 {"detail": "related_document_id is required."},
@@ -814,7 +817,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
                 {"detail": "A document cannot be related to itself."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        relation_type = request.data.get("relation_type", "manual")
+        relation_type = reject_null_characters(request.data.get("relation_type", "manual"), "relation_type")
         max_type_len = RelatedDocument._meta.get_field("relation_type").max_length
         if not isinstance(relation_type, str) or not relation_type.strip() or len(relation_type) > max_type_len:
             return Response(
@@ -988,7 +991,7 @@ class MetadataLookupView(views.APIView):
     permission_classes = (permissions.IsAuthenticated,)
 
     def post(self, request):
-        doi = request.data.get("doi")
+        doi = request_object(request).get("doi")
         if not doi or not isinstance(doi, str) or not doi.strip():
             return Response(
                 {"detail": "DOI string is required."},

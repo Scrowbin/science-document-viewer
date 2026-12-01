@@ -39,6 +39,19 @@ class AnnotationSerializer(serializers.ModelSerializer):
         )
         read_only_fields = ('document', 'user', 'created_at', 'updated_at')
 
+    def validate_rects(self, value):
+        # JSON fields do not check their text, and PostgreSQL rejects NUL inside jsonb.
+        def has_nul(item):
+            if isinstance(item, str):
+                return '\x00' in item
+            if isinstance(item, dict):
+                return any(has_nul(k) or has_nul(v) for k, v in item.items())
+            return isinstance(item, list) and any(has_nul(v) for v in item)
+
+        if has_nul(value):
+            raise serializers.ValidationError("Null characters are not allowed.")
+        return value
+
 class NoteSerializer(serializers.ModelSerializer):
     username = serializers.ReadOnlyField(source='user.username')
 
