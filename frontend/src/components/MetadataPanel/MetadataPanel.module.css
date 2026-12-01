@@ -89,6 +89,9 @@
 
 .metaHeaderTop {
   display: flex;
+  /* A long item type moves the buttons to a second line instead of past the panel edge. */
+  flex-wrap: wrap;
+  gap: 6px;
   align-items: center;
   justify-content: space-between;
   margin-top: 8px;
@@ -97,6 +100,8 @@
 
 .metaBadge {
   display: inline-block;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
@@ -109,6 +114,7 @@
 
 .metaHeaderActions {
   display: flex;
+  margin-left: auto;
   align-items: center;
   gap: 6px;
 }
