@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import styles from './DocumentTable.module.css';
 import type { Document, SortKey, SortState, Collection } from '../../types';
 import { flattenCollections } from '../../utils/collections';
+import { useDocumentAccess } from '../../hooks/useDocumentAccess';
 import type { RowSelectModifiers } from '../../hooks/useDocumentSelection';
 import type { BulkActionHandlers } from '../BulkActions/BulkActions';
 import { formatDateTime, getDocumentPaperUrl } from '../../utils/format';
@@ -194,6 +195,10 @@ export const DocumentTable: React.FC<DocumentTableProps> = ({
   const focusSubmenuOnOpen = useRef(false);
   const selectAllRef = useRef<HTMLInputElement>(null);
   const flatCollections = flattenCollections(collections);
+  const getAccess = useDocumentAccess();
+  // The permission of a shared document can arrive while its menu is open.
+  const menuDoc = contextMenu && (documents.find((d) => d.id === contextMenu.doc.id) ?? contextMenu.doc);
+  const menuAccess = menuDoc && getAccess(menuDoc);
   const selectedCount = documents.reduce((n, d) => n + (selectedIds.has(d.id) ? 1 : 0), 0);
   const allSelected = documents.length > 0 && selectedCount === documents.length;
   const someSelected = selectedCount > 0 && !allSelected;
@@ -474,7 +479,7 @@ export const DocumentTable: React.FC<DocumentTableProps> = ({
                       <FaFileLines className={styles.docIcon} aria-hidden="true" />
                       <span className={styles.docTitleText}>{doc.title}</span>
 
-                      <RagBadge doc={doc} onRetry={onRetryIndexing} />
+                      <RagBadge doc={doc} onRetry={getAccess(doc).isOwner ? onRetryIndexing : undefined} />
 
                       {doc.inTrash ? (
                         <button
@@ -606,19 +611,19 @@ export const DocumentTable: React.FC<DocumentTableProps> = ({
       )}
 
       {/* Zotero-like Right-Click Context Menu for a single document */}
-      {contextMenu && contextMenu.multiCount === 0 && (
+      {contextMenu && menuDoc && menuAccess && contextMenu.multiCount === 0 && (
         <div
           ref={menuRef}
           className={styles.contextMenu}
           role="menu"
-          aria-label={`Actions for ${contextMenu.doc.title}`}
+          aria-label={`Actions for ${menuDoc.title}`}
           style={{ top: `${contextMenu.y}px`, left: `${contextMenu.x}px` }}
           onClick={(e) => e.stopPropagation()}
           onKeyDown={handleMenuKeyDown}
         >
-          {!contextMenu.doc.inTrash && (contextMenu.doc.file || getDocumentPaperUrl(contextMenu.doc)) && (
-            <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onOpenPdf(contextMenu.doc))}>
-              {contextMenu.doc.file ? (
+          {!menuDoc.inTrash && (menuDoc.file || getDocumentPaperUrl(menuDoc)) && (
+            <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onOpenPdf(menuDoc))}>
+              {menuDoc.file ? (
                 <>
                   <FaFilePdf aria-hidden="true" style={{ color: 'var(--accent-blue)' }} />
                   <span>Open in New Tab</span>
@@ -632,14 +637,14 @@ export const DocumentTable: React.FC<DocumentTableProps> = ({
             </div>
           )}
 
-          {!contextMenu.doc.inTrash && !contextMenu.doc.file && onFindFullText && (
-            <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onFindFullText(contextMenu.doc))}>
+          {!menuDoc.inTrash && !menuDoc.file && onFindFullText && menuAccess.canEdit && (
+            <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onFindFullText(menuDoc))}>
               <FaDownload aria-hidden="true" style={{ color: 'var(--accent-blue)' }} />
               <span>Find Full Text</span>
             </div>
           )}
 
-          {!contextMenu.doc.inTrash && onAddToCollection && (
+          {!menuDoc.inTrash && onAddToCollection && menuAccess.isOwner && (
             <div
               role="menuitem"
               tabIndex={-1}
@@ -673,7 +678,7 @@ export const DocumentTable: React.FC<DocumentTableProps> = ({
                     </div>
                   ) : (
                     flatCollections.map((col) => {
-                      const isCurrentCollection = contextMenu.doc.collectionId === col.id;
+                      const isCurrentCollection = menuDoc.collectionId === col.id;
                       return (
                         <div
                           key={col.id}
@@ -681,7 +686,7 @@ export const DocumentTable: React.FC<DocumentTableProps> = ({
                           tabIndex={-1}
                           className={styles.contextMenuItem}
                           style={{ paddingLeft: `${12 + col.depth * 10}px` }}
-                          onClick={act(() => onAddToCollection(contextMenu.doc.id, col.id, col.name))}
+                          onClick={act(() => onAddToCollection(menuDoc.id, col.id, col.name))}
                         >
                           <FaFolder aria-hidden="true" style={{ color: col.color || 'var(--accent-blue)', fontSize: '11px' }} />
                           <span style={{ flex: 1, fontWeight: isCurrentCollection ? 600 : 400 }}>{col.name}</span>
@@ -695,14 +700,14 @@ export const DocumentTable: React.FC<DocumentTableProps> = ({
                     })
                   )}
 
-                  {Boolean(contextMenu.doc.collectionId) && (
+                  {Boolean(menuDoc.collectionId) && (
                     <>
                       <div className={styles.contextMenuDivider} role="separator" />
                       <div
                         role="menuitem"
                         tabIndex={-1}
                         className={styles.contextMenuItem}
-                        onClick={act(() => onAddToCollection(contextMenu.doc.id, null, null))}
+                        onClick={act(() => onAddToCollection(menuDoc.id, null, null))}
                       >
                         <FaXmark aria-hidden="true" style={{ color: '#ef4444' }} />
                         <span style={{ color: '#ef4444' }}>Remove from Collection</span>
@@ -714,66 +719,72 @@ export const DocumentTable: React.FC<DocumentTableProps> = ({
             </div>
           )}
 
-          {!contextMenu.doc.inTrash && onAddTag && (
-            <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onAddTag(contextMenu.doc))}>
+          {!menuDoc.inTrash && onAddTag && menuAccess.canEdit && (
+            <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onAddTag(menuDoc))}>
               <FaTag aria-hidden="true" style={{ color: '#10b981' }} />
               <span>Add Tag...</span>
             </div>
           )}
 
-          {onRetryIndexing && contextMenu.doc.file && contextMenu.doc.ragStatus === 'FAILED' && !contextMenu.doc.inTrash && (
-            <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onRetryIndexing(contextMenu.doc))}>
+          {onRetryIndexing && menuAccess.isOwner && menuDoc.file && menuDoc.ragStatus === 'FAILED' && !menuDoc.inTrash && (
+            <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onRetryIndexing(menuDoc))}>
               <FaRotateRight aria-hidden="true" style={{ color: 'var(--status-danger)' }} />
               <span>Retry AI Indexing</span>
             </div>
           )}
 
           {onInspectChunks && (
-            <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onInspectChunks(contextMenu.doc))}>
+            <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onInspectChunks(menuDoc))}>
               <FaCube aria-hidden="true" style={{ color: '#2563eb' }} />
               <span>Inspect Chunks...</span>
             </div>
           )}
 
-          {!contextMenu.doc.inTrash && onShareDoc && (!contextMenu.doc.userPermission || contextMenu.doc.userPermission === 'OWNER') && (
-            <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onShareDoc(contextMenu.doc))}>
+          {!menuDoc.inTrash && onShareDoc && menuAccess.isOwner && (
+            <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onShareDoc(menuDoc))}>
               <FaShareNodes aria-hidden="true" style={{ color: 'var(--accent-blue)' }} />
               <span>Share...</span>
             </div>
           )}
 
-          <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onEditDoc?.(contextMenu.doc))}>
-            <FaPenToSquare aria-hidden="true" style={{ color: '#0284c7' }} />
-            <span>Edit Metadata...</span>
-          </div>
+          {menuAccess.canEdit && (
+            <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onEditDoc?.(menuDoc))}>
+              <FaPenToSquare aria-hidden="true" style={{ color: '#0284c7' }} />
+              <span>Edit Metadata...</span>
+            </div>
+          )}
 
-          <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onDuplicateDoc?.(contextMenu.doc))}>
-            <FaCopy aria-hidden="true" style={{ color: '#d97706' }} />
-            <span>Duplicate Item</span>
-          </div>
+          {menuAccess.isOwner && (
+            <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onDuplicateDoc?.(menuDoc))}>
+              <FaCopy aria-hidden="true" style={{ color: '#d97706' }} />
+              <span>Duplicate Item</span>
+            </div>
+          )}
 
-          <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onCopyCitation?.(contextMenu.doc))}>
+          <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onCopyCitation?.(menuDoc))}>
             <FaQuoteLeft aria-hidden="true" style={{ color: '#8b5cf6' }} />
             <span>Copy Citation (APA)</span>
           </div>
 
-          <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onToggleReadStatus?.(contextMenu.doc))}>
-            <FaClock aria-hidden="true" style={{ color: '#10b981' }} />
-            <span>{contextMenu.doc.lastRead ? 'Mark as Unread' : 'Mark as Read'}</span>
-          </div>
-
-          {!contextMenu.doc.inTrash && onTogglePublication && (
-            <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onTogglePublication(contextMenu.doc))}>
-              <FaBook aria-hidden="true" style={{ color: '#0f766e' }} />
-              <span>{contextMenu.doc.isPublication ? 'Remove from My Publications' : 'Add to My Publications'}</span>
+          {menuAccess.canEdit && (
+            <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onToggleReadStatus?.(menuDoc))}>
+              <FaClock aria-hidden="true" style={{ color: '#10b981' }} />
+              <span>{menuDoc.lastRead ? 'Mark as Unread' : 'Mark as Read'}</span>
             </div>
           )}
 
-          <div className={styles.contextMenuDivider} role="separator" />
+          {!menuDoc.inTrash && onTogglePublication && menuAccess.canEdit && (
+            <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onTogglePublication(menuDoc))}>
+              <FaBook aria-hidden="true" style={{ color: '#0f766e' }} />
+              <span>{menuDoc.isPublication ? 'Remove from My Publications' : 'Add to My Publications'}</span>
+            </div>
+          )}
 
-          {contextMenu.doc.inTrash ? (
+          {menuAccess.isOwner && <div className={styles.contextMenuDivider} role="separator" />}
+
+          {!menuAccess.isOwner ? null : menuDoc.inTrash ? (
             <>
-              <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onRestoreDoc?.(contextMenu.doc.id))}>
+              <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onRestoreDoc?.(menuDoc.id))}>
                 <FaRotateLeft aria-hidden="true" style={{ color: '#10b981' }} />
                 <span>Restore from Trash</span>
               </div>
@@ -781,7 +792,7 @@ export const DocumentTable: React.FC<DocumentTableProps> = ({
                 role="menuitem"
                 tabIndex={-1}
                 className={`${styles.contextMenuItem} ${styles.contextMenuDanger}`}
-                onClick={act(() => onTrashDoc?.(contextMenu.doc))}
+                onClick={act(() => onTrashDoc?.(menuDoc))}
               >
                 <FaTrash aria-hidden="true" />
                 <span>Delete Permanently...</span>
@@ -792,7 +803,7 @@ export const DocumentTable: React.FC<DocumentTableProps> = ({
               role="menuitem"
               tabIndex={-1}
               className={`${styles.contextMenuItem} ${styles.contextMenuDanger}`}
-              onClick={act(() => onTrashDoc?.(contextMenu.doc))}
+              onClick={act(() => onTrashDoc?.(menuDoc))}
             >
               <FaTrash aria-hidden="true" />
               <span>Move to Trash</span>

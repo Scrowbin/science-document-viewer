@@ -326,24 +326,25 @@ export function HomePage() {
   useRagStatusPolling(visibleDocuments, refreshDocument, setDocumentRagStatuses);
 
   // Load full detail (user_permission, domains, extra, ...) for documents being viewed,
-  // since the list endpoint omits those fields. One request per id at a time; a failed
-  // request is forgotten so the next selection of that document tries again.
+  // since the list endpoint omits those fields. One request per id at a time; after a
+  // failure, or when a library reload drops the detail, it is requested again.
   const detailRequestedRef = useRef(new Set<string>());
   const panelDocId = panelDoc?.id ?? null;
   const activePdfDocId = activePdfDoc?.id ?? null;
+  const panelDocHasDetail = Boolean(panelDoc?.userPermission);
+  const activePdfDocHasDetail = Boolean(activePdfDoc?.userPermission);
   useEffect(() => {
     [panelDoc, activePdfDoc].forEach((doc) => {
       if (!doc || doc.userPermission || detailRequestedRef.current.has(doc.id)) return;
       const id = doc.id;
       detailRequestedRef.current.add(id);
-      refreshDocument(id).catch((err) => {
-        console.warn('Failed to load document detail:', err);
-        detailRequestedRef.current.delete(id);
-      });
+      refreshDocument(id)
+        .catch((err) => console.warn('Failed to load document detail:', err))
+        .finally(() => detailRequestedRef.current.delete(id));
     });
-    // Only re-run when a different document is shown, not on every update of the same one.
+    // Only re-run when a different document is shown or its detail is lost, not on every update.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [panelDocId, activePdfDocId, refreshDocument]);
+  }, [panelDocId, activePdfDocId, panelDocHasDetail, activePdfDocHasDetail, refreshDocument]);
 
   // ─── Tab Handlers ─────────────────────────────────────────────────────────
   const activateTab = useCallback((tab: AppTab) => {

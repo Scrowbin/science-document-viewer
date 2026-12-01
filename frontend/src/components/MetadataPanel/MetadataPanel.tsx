@@ -23,6 +23,7 @@ import { AiChatPanel } from '../AiChatPanel/AiChatPanel';
 import { AnnotationsList } from '../PdfViewer/AnnotationsList';
 import type { AnnotationsState } from '../PdfViewer/useAnnotations';
 import { FloatingTagTooltip } from '../common/FloatingTagTooltip';
+import { useDocumentAccess } from '../../hooks/useDocumentAccess';
 import { useTagTooltip } from '../../hooks/useTagTooltip';
 import { flattenCollections } from '../../utils/collections';
 import { DATE_FORMAT_HINT, dateInputValue, formatDateTime, isValidDateInput } from '../../utils/format';
@@ -120,6 +121,7 @@ export const MetadataPanel: React.FC<MetadataPanelProps> = ({
   onJumpToPage,
   selectionSummary,
 }) => {
+  const getAccess = useDocumentAccess();
   const [activeTab, setActiveTab] = useState<PanelTabKey>('metadata');
   const [tabOrder, setTabOrder] = useState<PanelTabKey[]>(readTabOrder);
   const [draggedTab, setDraggedTab] = useState<PanelTabKey | null>(null);
@@ -388,7 +390,7 @@ export const MetadataPanel: React.FC<MetadataPanelProps> = ({
   };
 
   // Shared documents with view/comment access cannot be edited (the server would refuse).
-  const canEdit = !document.userPermission || document.userPermission === 'OWNER' || document.userPermission === 'EDIT';
+  const { isOwner, canEdit } = getAccess(document);
   const dateInvalid = isEditing && !isValidDateInput(draft.date);
   const titleMissing = isEditing && !draft.title.trim();
   const canSave = !isSaving && !dateInvalid && !titleMissing;
@@ -578,7 +580,7 @@ export const MetadataPanel: React.FC<MetadataPanelProps> = ({
                       <FaCube aria-hidden="true" /> Chunks
                     </button>
                   )}
-                  {onShareDocument && document && (!document.userPermission || document.userPermission === 'OWNER') && (
+                  {onShareDocument && isOwner && (
                     <button
                       type="button"
                       className={styles.inspectBtn}
@@ -793,6 +795,8 @@ export const MetadataPanel: React.FC<MetadataPanelProps> = ({
                         className={styles.metaSelect}
                         aria-label="Collection"
                         value={document.collectionId ?? ''}
+                        disabled={!isOwner}
+                        title={isOwner ? undefined : 'Only the owner can move this document'}
                         onChange={(e) => {
                           const selectedColId = e.target.value || null;
                           const selectedCol = flattenCollections(collections).find(
