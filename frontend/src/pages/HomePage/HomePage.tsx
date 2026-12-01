@@ -72,6 +72,7 @@ export function HomePage() {
     apiReachable,
     ollamaConnected,
     isLoadingDocs,
+    isCheckingModel,
     loadError,
     reloadDocuments,
     refreshDocument,
@@ -765,7 +766,7 @@ export function HomePage() {
             isLiveApiConnected={isLiveApiConnected}
             apiReachable={apiReachable}
             ollamaConnected={ollamaConnected}
-            isLoadingDocs={isLoadingDocs}
+            isLoadingDocs={isLoadingDocs || isCheckingModel}
             showMenu={showUserMenu}
             userInitials={userInitials}
             menuRef={userMenuRef}

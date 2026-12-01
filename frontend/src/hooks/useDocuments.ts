@@ -189,6 +189,8 @@ export interface UseDocumentsReturn {
   apiReachable: boolean;
   ollamaConnected: boolean;
   isLoadingDocs: boolean;
+  /** True until the first model check finishes: its status is unknown, not offline. */
+  isCheckingModel: boolean;
   loadError: string | null;
   reloadDocuments: () => void;
   refreshDocument: (docId: string) => Promise<void>;
@@ -231,6 +233,7 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
   const [apiReachable, setApiReachable] = useState(false);
   const [ollamaConnected, setOllamaConnected] = useState(false);
   const [isLoadingDocs, setIsLoadingDocs] = useState(true);
+  const [isCheckingModel, setIsCheckingModel] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -253,32 +256,41 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
     let isMounted = true;
     const fetchDocs = async () => {
       setIsLoadingDocs(true);
+      // Papers added while this request is in flight are missing from its (older) answer.
+      const idsAtStart = new Set(documentsRef.current.map((d) => d.id));
       try {
         // The list endpoint leaves out Trash unless asked, so load both; otherwise the
         // Trash view would be empty after every reload.
-        const [liveDocs, trashedDocs, ollamaOk] = await Promise.all([
+        const [liveDocs, trashedDocs] = await Promise.all([
           documentsApi.getDocuments(),
           documentsApi.getDocuments({ in_trash: true }),
-          ragApi.checkHealth(),
         ]);
         if (!isMounted) return;
-        setDocuments([...liveDocs, ...trashedDocs]);
+        const loaded = [...liveDocs, ...trashedDocs];
+        const loadedIds = new Set(loaded.map((d) => d.id));
+        setDocuments((prev) => [
+          ...prev.filter((d) => !idsAtStart.has(d.id) && !loadedIds.has(d.id)),
+          ...loaded,
+        ]);
         setApiReachable(true);
-        setOllamaConnected(ollamaOk);
-        setIsLiveApiConnected(ollamaOk);
         setLoadError(null);
       } catch (err) {
         if (!isMounted) return;
         console.warn('Failed to load documents:', err);
         setApiReachable(false);
-        setOllamaConnected(false);
-        setIsLiveApiConnected(false);
         setLoadError(describeApiError(err, 'Could not load your library'));
       } finally {
         if (isMounted) setIsLoadingDocs(false);
       }
     };
     void fetchDocs();
+    // Separate from the library: an offline model can take seconds to answer. Never rejects.
+    void ragApi.checkHealth().then((ollamaOk) => {
+      if (!isMounted) return;
+      setOllamaConnected(ollamaOk);
+      setIsLiveApiConnected(ollamaOk);
+      setIsCheckingModel(false);
+    });
     return () => {
       isMounted = false;
     };
@@ -725,6 +737,7 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
     apiReachable,
     ollamaConnected,
     isLoadingDocs,
+    isCheckingModel,
     loadError,
     reloadDocuments,
     refreshDocument,
