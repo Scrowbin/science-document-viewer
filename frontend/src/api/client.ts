@@ -61,6 +61,55 @@ function sessionExpired(): void {
   window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
 }
 
+const readStored = (key: string) => localStorage.getItem(key) || sessionStorage.getItem(key);
+
+/** The session changed (signed out, or another login) while it was being renewed. */
+class SessionChangedError extends Error {}
+
+/**
+ * Renews the access token. Every renewal replaces the refresh token and blocks the old one, so tabs that
+ * share a login must not renew at the same time: the caller holds a lock across tabs where the browser
+ * has one, and a token renewed by another tab in the meantime is simply used.
+ */
+async function renewAccessToken(oldAccess: string | null): Promise<string> {
+  const stored = readStored('scidocs_auth_token');
+  if (stored && stored !== oldAccess) return stored;
+  const refresh = readStored('scidocs_refresh_token');
+  if (!refresh) throw new SessionChangedError('Signed out while renewing the session');
+  const store = localStorage.getItem('scidocs_refresh_token') ? localStorage : sessionStorage;
+
+  let data: { access: string; refresh?: string };
+  try {
+    // The timeout also limits how long other tabs wait for the lock.
+    const res = await axios.post(`${API_BASE_URL}/auth/token/refresh/`, { refresh }, { timeout: DEFAULT_TIMEOUT_MS });
+    data = res.data;
+  } catch (err) {
+    const status = (err as AxiosError).response?.status;
+    if (status === 400 || status === 401) {
+      // Without locks, another tab may have just used this token: give it a moment to save the new one.
+      for (let i = 0; i < 10; i += 1) {
+        const access = readStored('scidocs_auth_token');
+        const current = readStored('scidocs_refresh_token');
+        if (current && current !== refresh && access && access !== oldAccess) return access;
+        if (!navigator.locks) await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+    throw err;
+  }
+  // Signed out (or someone else signed in) meanwhile: never bring the old session back.
+  if (store.getItem('scidocs_refresh_token') !== refresh) {
+    throw new SessionChangedError('The session changed while it was being renewed');
+  }
+  store.setItem('scidocs_auth_token', data.access);
+  if (data.refresh) store.setItem('scidocs_refresh_token', data.refresh);
+  return data.access;
+}
+
+/** One renewal at a time across tabs. `navigator.locks` only exists on HTTPS and localhost. */
+function withRenewalLock(run: () => Promise<string>): Promise<string> {
+  return navigator.locks ? navigator.locks.request('scidocs-token-renewal', run) : run();
+}
+
 let isRefreshing = false;
 let failedQueue: Array<{
   resolve: (value?: unknown) => void;
@@ -123,23 +172,7 @@ apiClient.interceptors.response.use(
       isRefreshing = true;
 
       try {
-        const response = await axios.post(`${API_BASE_URL}/auth/token/refresh/`, {
-          refresh: refreshToken,
-        });
-
-        const newAccessToken = response.data.access;
-        if (localStorage.getItem('scidocs_refresh_token')) {
-          localStorage.setItem('scidocs_auth_token', newAccessToken);
-          if (response.data.refresh) {
-            localStorage.setItem('scidocs_refresh_token', response.data.refresh);
-          }
-        } else {
-          sessionStorage.setItem('scidocs_auth_token', newAccessToken);
-          if (response.data.refresh) {
-            sessionStorage.setItem('scidocs_refresh_token', response.data.refresh);
-          }
-        }
-
+        const newAccessToken = await withRenewalLock(() => renewAccessToken(currentAccess));
         apiClient.defaults.headers.common.Authorization = `Bearer ${newAccessToken}`;
         processQueue(null, newAccessToken);
 

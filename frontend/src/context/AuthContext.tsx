@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { isAxiosError } from 'axios';
 import { AuthContext } from './AuthContextDefinition';
 import type {
@@ -62,25 +62,62 @@ function persistSession(user: User, access: string, refresh: string, remember: b
   store.setItem(STORAGE_REFRESH_KEY, refresh);
 }
 
+/** The saved login (remembered, or of this tab only), or logged out. */
+function readStoredAuth(): AuthState {
+  try {
+    const storedUser = localStorage.getItem(STORAGE_USER_KEY) || sessionStorage.getItem(STORAGE_USER_KEY);
+    const storedToken = localStorage.getItem(STORAGE_TOKEN_KEY) || sessionStorage.getItem(STORAGE_TOKEN_KEY);
+    if (isFakeToken(storedToken)) {
+      clearStoredAuth();
+      return LOGGED_OUT;
+    }
+    if (storedUser && storedToken) {
+      return { user: JSON.parse(storedUser), token: storedToken, isAuthenticated: true, isLoading: false, error: null };
+    }
+  } catch (e) {
+    console.error('Failed to parse cached auth state:', e);
+  }
+  // Default: unauthenticated user. Explicit login is required.
+  return LOGGED_OUT;
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [authState, setAuthState] = useState<AuthState>(() => {
     try {
       localStorage.removeItem(LEGACY_USERS_REGISTRY_KEY);
-      const storedUser = localStorage.getItem(STORAGE_USER_KEY) || sessionStorage.getItem(STORAGE_USER_KEY);
-      const storedToken = localStorage.getItem(STORAGE_TOKEN_KEY) || sessionStorage.getItem(STORAGE_TOKEN_KEY);
-      if (isFakeToken(storedToken)) {
-        clearStoredAuth();
-        return LOGGED_OUT;
-      }
-      if (storedUser && storedToken) {
-        return { user: JSON.parse(storedUser), token: storedToken, isAuthenticated: true, isLoading: false, error: null };
-      }
-    } catch (e) {
-      console.error('Failed to parse cached auth state:', e);
+    } catch {
+      // storage unavailable: readStoredAuth reports it
     }
-    // Default: unauthenticated user. Explicit login is required.
-    return LOGGED_OUT;
+    return readStoredAuth();
   });
+
+  // Tabs share a remembered login. Follow a sign-in or sign-out in another tab: otherwise this tab would
+  // keep showing one user's library while its requests are sent as another user.
+  const userIdRef = useRef<string | null>(authState.user?.id ?? null);
+  useEffect(() => {
+    userIdRef.current = authState.user?.id ?? null;
+  }, [authState.user]);
+  useEffect(() => {
+    let timer: number | undefined;
+    const onStorage = (e: StorageEvent) => {
+      const isAuthKey = e.key === null || e.key === STORAGE_USER_KEY || e.key === STORAGE_TOKEN_KEY;
+      if (e.storageArea !== localStorage || !isAuthKey) return;
+      // Signing in writes several keys: wait until they are all there.
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const next = readStoredAuth();
+        const nextId = next.user?.id ?? null;
+        if (nextId === userIdRef.current) return;
+        if (nextId && userIdRef.current) window.location.reload(); // drops everything loaded for the old user
+        else setAuthState(next);
+      }, 100);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
 
   // The API client signals an unrecoverable 401 (expired or invalid session): go back to logged out,
   // which sends the user to the login page.
