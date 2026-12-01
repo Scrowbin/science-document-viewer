@@ -300,28 +300,61 @@ const PdfViewerInner: React.FC<InnerProps> = ({ doc, annotationsState, onFileAtt
   }, [ready]);
 
   // Internal PDF links (references, figures, sections) and named actions.
-  const [linkBackStack, setLinkBackStack] = useState<Array<{ top: number; left: number }>>([]);
-  const goBackFromLink = useCallback(() => {
-    setLinkBackStack((stack) => {
-      const last = stack[stack.length - 1];
-      if (last) scrollAreaRef.current?.scrollTo({ top: last.top, left: last.left });
-      return stack.slice(0, -1);
+  // Places to go back to are page points, not scroll offsets, so they stay right after zooming.
+  const [linkBackStack, setLinkBackStack] = useState<PagePoint[]>([]);
+  const focusViewer = useCallback(() => scrollAreaRef.current?.focus({ preventScroll: true }), []);
+
+  /** The point at the top-left corner of the view, on the page nearest to it. */
+  const viewCorner = useCallback((): PagePoint | null => {
+    const area = scrollAreaRef.current;
+    if (!area || !ready) return null;
+    const box = area.getBoundingClientRect();
+    let nearest: PagePoint | null = null;
+    let nearestGap = Infinity;
+    pageElsRef.current.forEach((el, pageIndex) => {
+      const size = ready.sizes[pageIndex];
+      const r = el.getBoundingClientRect();
+      const gap = Math.max(r.top - box.top, box.top - r.bottom, 0);
+      if (!size || r.width <= 0 || gap >= nearestGap) return;
+      const k = r.width / size.width;
+      nearestGap = gap;
+      nearest = { pageIndex, x: (box.left - r.left) / k, y: (box.top - r.top) / k };
     });
-  }, []);
+    return nearest;
+  }, [ready]);
+
+  const goBackFromLink = useCallback(() => {
+    const area = scrollAreaRef.current;
+    const last = linkBackStack[linkBackStack.length - 1];
+    const el = last && pageElsRef.current.get(last.pageIndex);
+    const size = last && ready?.sizes[last.pageIndex];
+    if (area && el && size) {
+      const r = el.getBoundingClientRect();
+      const box = area.getBoundingClientRect();
+      const k = r.width / size.width;
+      area.scrollTo({
+        top: area.scrollTop + r.top - box.top + last.y * k,
+        left: area.scrollLeft + r.left - box.left + last.x * k,
+      });
+    }
+    setLinkBackStack((stack) => stack.slice(0, -1));
+    focusViewer(); // the Back button disappears after the last step
+  }, [linkBackStack, ready, focusViewer]);
   const [linkService] = useState(() => new ViewerLinkService());
   useEffect(() => {
     linkService.connect({
       doc: ready?.doc ?? null,
       navigate: (t: LinkTarget) => {
-        const area = scrollAreaRef.current;
-        if (area) setLinkBackStack((stack) => [...stack.slice(-19), { top: area.scrollTop, left: area.scrollLeft }]);
+        const from = viewCorner();
+        if (from) setLinkBackStack((stack) => [...stack.slice(-19), from]);
         setCurrentPageIndex(t.pageIndex);
         scrollToPage(t.pageIndex, t.y, t.x);
+        focusViewer(); // the link is removed when its page scrolls far enough away
       },
       numPages: () => ready?.pages.length ?? 0,
       currentPage: () => currentPageRef.current + 1,
     });
-  }, [linkService, ready, scrollToPage]);
+  }, [linkService, ready, scrollToPage, viewCorner, focusViewer]);
 
   const goToPage = useCallback(
     (pageNumber: number) => {
@@ -560,7 +593,8 @@ const PdfViewerInner: React.FC<InnerProps> = ({ doc, annotationsState, onFileAtt
    * built from caret positions under the pointer. Without movement the click opens the link.
    */
   const startSelectionFromLink = (e: React.MouseEvent, host: HTMLElement) => {
-    e.preventDefault(); // no native link drag
+    e.preventDefault(); // no native link drag (this also stops the click from focusing the viewer)
+    focusViewer();
     const start = { x: e.clientX, y: e.clientY };
     let anchor: { node: Node; offset: number } | null = null;
     const onMove = (me: MouseEvent) => {
@@ -1308,6 +1342,7 @@ const PdfViewerInner: React.FC<InnerProps> = ({ doc, annotationsState, onFileAtt
         currentPage={numPages ? currentPageIndex + 1 : 0}
         numPages={numPages}
         onGoToPage={goToPage}
+        onLeavePageInput={focusViewer}
         zoom={zoom.zoom}
         zoomMode={zoom.mode}
         onZoomIn={zoom.zoomIn}
@@ -1350,7 +1385,7 @@ const PdfViewerInner: React.FC<InnerProps> = ({ doc, annotationsState, onFileAtt
               <button type="button" className={styles.btnSecondary} onClick={goBackFromLink} title="Back to where you were (Alt+Left)">
                 Back
               </button>
-              <button type="button" className={styles.citationNoticeClose} onClick={() => setLinkBackStack([])} aria-label="Dismiss" title="Dismiss">
+              <button type="button" className={styles.citationNoticeClose} onClick={() => { setLinkBackStack([]); focusViewer(); }} aria-label="Dismiss" title="Dismiss">
                 <FaXmark />
               </button>
             </div>

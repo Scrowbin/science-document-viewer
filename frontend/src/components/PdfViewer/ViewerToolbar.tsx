@@ -29,6 +29,8 @@ export interface ViewerToolbarProps {
   currentPage: number;
   numPages: number;
   onGoToPage: (page: number) => void;
+  /** Enter or Escape in the page box: give focus back to the document, so its shortcuts work. */
+  onLeavePageInput: () => void;
 
   zoom: number;
   zoomMode: ZoomMode;
@@ -52,6 +54,7 @@ export const ViewerToolbar: React.FC<ViewerToolbarProps> = ({
   currentPage,
   numPages,
   onGoToPage,
+  onLeavePageInput,
   zoom,
   zoomMode,
   onZoomIn,
@@ -166,10 +169,10 @@ export const ViewerToolbar: React.FC<ViewerToolbarProps> = ({
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               commitPage();
-              e.currentTarget.blur();
+              onLeavePageInput();
             } else if (e.key === 'Escape') {
               setPageDraft(null);
-              e.currentTarget.blur();
+              onLeavePageInput();
             }
           }}
           inputMode="numeric"
