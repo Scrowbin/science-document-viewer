@@ -589,6 +589,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
                 version=original.version,
                 citation_key=_truncate(f"{original.citation_key}_copy", "citation_key") if original.citation_key else "",
                 loc_in_archive=original.loc_in_archive,
+                extra=original.extra,
                 file_size=original.file_size if copy_file else None,
                 is_duplicate=True,
                 last_read=timezone.now(),

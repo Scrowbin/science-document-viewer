@@ -1080,6 +1080,14 @@ class FullTextDownloadTests(SimpleTestCase):
         self.assertLessEqual(len(requested), 10)
 
 
+class DuplicateDocumentTests(_SharedFixture):
+    def test_copy_keeps_the_abstract(self):
+        Document.objects.filter(id=self.doc.id).update(extra="The abstract.")
+        resp = self._as(self.owner).post(f"/api/v1/documents/{self.doc.id}/duplicate/")
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(Document.objects.get(id=resp.data["id"]).extra, "The abstract.")
+
+
 class MalformedRequestTests(_SharedFixture):
     """Malformed input gets a 4xx answer, never a server error."""
 
