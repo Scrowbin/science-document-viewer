@@ -1143,6 +1143,77 @@ class DemoPathRegressionTests(SimpleTestCase):
         self.assertEqual(res["sources"][0]["page"], 5)
         self.assertIn("Snippet (Page 5,", gen.call_args.args[0])
 
+    @staticmethod
+    def _page_break_meta(lead_lines, body="The result is 42 percent.", **extra):
+        """A passage whose first lines are on page 4 and whose last line is on page 5 (one rect per line)."""
+        text = "\n".join([*lead_lines, body])
+        return {
+            "page": 2, "section": "Results", "parent_id": "p1", "chunk_id": "c1", "matched_child_id": "c1",
+            "child_text": text, "matched_child_text": text, "dense_score": 0.9,
+            "loc_page_start": 4, "loc_page_end": 5,
+            "locations": [
+                {"page": 4, "width": 612, "height": 792,
+                 "rects": [[50, 700 + 10 * i, 90, 708 + 10 * i] for i in range(len(lead_lines))]},
+                {"page": 5, "width": 612, "height": 792, "rects": [[50, 80, 300, 90]]},
+            ],
+            **extra,
+        }
+
+    def test_citation_skips_a_leading_page_number_or_known_footer(self):
+        import copy
+        from .services import rag_service as rs
+        footer = "Downloaded on May 31,2021 at 12:11:57 UTC from IEEE Xplore.  Restrictions apply."
+        for lead in (["4"], ["Restrictions apply."], [footer],
+                     ["Authorized licensed use limited to: Some University. " + footer], ["4", footer]):
+            meta = self._page_break_meta(lead)
+            before = copy.deepcopy(meta)
+            loc = rs.citation_location(meta)
+            self.assertEqual((loc["page"], loc["page_start"], loc["page_end"]), (5, 5, 5), lead)
+            self.assertEqual([x["page"] for x in loc["locations"]], [5], lead)
+            self.assertEqual(rs.source_page(meta), 5, lead)
+            self.assertEqual(meta, before)  # the stored metadata is not modified
+
+    def test_citation_keeps_the_first_page_when_it_has_real_text(self):
+        from .services import rag_service as rs
+        for lead in (["During inference, we", "9"], ["Restrictions apply. We also note"], ["12345"], ["Table 4"]):
+            meta = self._page_break_meta(lead)
+            loc = rs.citation_location(meta)
+            self.assertEqual((loc["page"], loc["locations"]), (4, meta["locations"]), lead)
+        # Rectangles that do not match the text lines one to one, one page only, or no location: unchanged.
+        uneven = self._page_break_meta(["4"])
+        uneven["locations"][1]["rects"].append([50, 95, 300, 105])
+        self.assertEqual(rs.citation_location(uneven)["page"], 4)
+        single = self._page_break_meta(["4"])
+        single.update(locations=single["locations"][:1], child_text="4", matched_child_text="4", loc_page_end=4)
+        self.assertEqual(rs.citation_location(single)["page"], 4)
+        self.assertEqual(rs.citation_location({"page": 7}),
+                         {"page": 7, "page_start": None, "page_end": None, "locations": None})
+
+    def test_answer_prompt_and_source_agree_on_the_page_after_a_footer(self):
+        from langchain_core.documents import Document as LCDocument
+        chunk = (LCDocument(page_content="The result is 42 percent.", metadata=self._page_break_meta(["4"])), 0.9)
+        res, _, gen = self._query("What is the result?", [chunk], answer="It is 42 percent [Page 5].")
+        source = res["sources"][0]
+        self.assertIn("Snippet (Page 5,", gen.call_args.args[0])
+        self.assertEqual((source["page"], source["page_start"], source["locations"][0]["page"]), (5, 5, 5))
+
+    def test_aligned_and_summary_sources_skip_a_leading_footer(self):
+        from langchain_core.documents import Document as LCDocument
+        from .services import rag_service as rs
+        text = "The result is 42 percent."
+        child = LCDocument(page_content=text, metadata=self._page_break_meta(["4"], body=text))
+        rag = MagicMock()
+        rag.documents = [child]
+        source = {"parent_id": "p1", "text": "Background.", "chunk_id": "c0", "page": 2}
+        parent = LCDocument(page_content="4\n" + text, metadata={})
+        aligned = rs.align_sources_to_answer(rag, [source], [(parent, 0.9)], "What is the result?", "It is 42 percent.")
+        self.assertEqual((aligned[0]["chunk_id"], aligned[0]["page"], aligned[0]["locations"][0]["page"]), ("c1", 5, 5))
+        with patch.object(rs, "get_or_create_rag", return_value=rag), \
+                patch.object(rs, "_generate", return_value=("Summary", "m")):
+            summary = rs.summarize_document(1, "x.pdf", "T")
+        first = summary["sources"][0]
+        self.assertEqual((first["page"], first["page_start"], first["locations"][0]["page"]), (5, 5, 5))
+
     def test_references_excluded_unless_asked(self):
         _, rag, _ = self._query("What is the result?", [self._chunk(score=0.9)])
         self.assertTrue(rag.hybrid_search.call_args.kwargs["exclude_references"])

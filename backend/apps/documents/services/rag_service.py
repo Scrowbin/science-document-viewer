@@ -830,9 +830,49 @@ def is_reference_section(section: Any) -> bool:
     return bool(_REFERENCE_SECTION_RE.match(str(section or "")))
 
 
+# A whole line holding only a page number or the IEEE Xplore download footer.
+_PAGE_FURNITURE_RE = re.compile(
+    r"\d{1,4}"
+    r"|Restrictions apply\."
+    r"|Authorized licensed use limited to:.*"
+    r"|Downloaded on .* from IEEE Xplore\.(?:\s*Restrictions apply\.)?",
+    re.IGNORECASE,
+)
+
+
+def citation_location(meta: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Page and highlight location cited for a passage: page, page_start, page_end, locations.
+    A passage that crosses a page break can start with only the previous page's number or a known footer;
+    that page is skipped, so the citation opens where the text starts. Leading lines are matched to
+    rectangles (one per line); if the counts differ, the stored location is used. `meta` is not changed.
+    """
+    locations = meta.get("locations")
+    page_start = meta.get("loc_page_start")
+    kept = locations or []
+    if len(kept) > 1:
+        text = str(meta.get("matched_child_text") or meta.get("child_text") or "")
+        lines = [line.strip() for line in text.split("\n") if line.strip()]
+        if sum(len(loc.get("rects") or []) for loc in kept) == len(lines):
+            while len(kept) > 1:
+                n = len(kept[0].get("rects") or [])
+                if not n or not all(_PAGE_FURNITURE_RE.fullmatch(line) for line in lines[:n]):
+                    break
+                kept, lines = kept[1:], lines[n:]
+            if len(kept) < len(locations):
+                locations, page_start = kept, kept[0]["page"]
+    return {
+        # `page` in the metadata is the start of the section, so it is only the last resort.
+        "page": page_start or meta.get("page", 1),
+        "page_start": page_start,
+        "page_end": meta.get("loc_page_end"),
+        "locations": locations,
+    }
+
+
 def source_page(meta: Dict[str, Any]) -> int:
-    """Page where the passage itself starts; `page` holds the start of its section."""
-    return meta.get("loc_page_start") or meta.get("page", 1)
+    """Page where the passage's own text starts; `page` holds the start of its section."""
+    return citation_location(meta)["page"]
 
 
 def get_embedding_model() -> Any:
@@ -1552,15 +1592,12 @@ def align_sources_to_answer(
             snippet = text.replace("\n", " ")
             src = {
                 **src,
-                "page": source_page(meta),
                 "chunk_id": meta.get("chunk_id", src.get("chunk_id")),
                 "snippet": snippet[:180] + "..." if len(snippet) > 180 else snippet,
                 "text": text,
                 "char_start": meta.get("char_start"),
                 "char_end": meta.get("char_end"),
-                "page_start": meta.get("loc_page_start"),
-                "page_end": meta.get("loc_page_end"),
-                "locations": meta.get("locations"),
+                **citation_location(meta),
             }
         scored.append((-best_score, order, src))
     return [src for _, _, src in sorted(scored, key=lambda row: row[:2])]
@@ -1670,9 +1707,7 @@ def query_document(
             "char_start": doc.metadata.get("char_start"),
             "char_end": doc.metadata.get("char_end"),
             # Citation location for the viewer (null for documents indexed before locations existed)
-            "page_start": doc.metadata.get("loc_page_start"),
-            "page_end": doc.metadata.get("loc_page_end"),
-            "locations": doc.metadata.get("locations"),
+            **citation_location(doc.metadata),
         })
 
     prompt = build_answer_prompt(question, doc_title, [doc for doc, _ in top_chunks], REFUSAL_MESSAGE)
@@ -1739,9 +1774,7 @@ def summarize_document(
             "char_start": doc.metadata.get("char_start"),
             "char_end": doc.metadata.get("char_end"),
             # Citation location for the viewer (null for documents indexed before locations existed)
-            "page_start": doc.metadata.get("loc_page_start"),
-            "page_end": doc.metadata.get("loc_page_end"),
-            "locations": doc.metadata.get("locations"),
+            **citation_location(doc.metadata),
         })
 
     context_str = "\n\n".join(doc.page_content for doc, _ in rep_chunks)
