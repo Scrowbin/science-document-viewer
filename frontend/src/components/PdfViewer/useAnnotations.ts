@@ -76,7 +76,11 @@ const kindLabel = (a: Pick<Annotation, 'type'>) => (a.type === 'note' ? 'note' :
  * Each document has its own list: a late response or rollback only changes the document it
  * belongs to, and another document's annotations are never shown while a list is loading.
  */
-export function useAnnotations(docId: string) {
+export function useAnnotations(
+  docId: string,
+  /** Called for each error; return true when it was shown, so it is not kept in `error`. */
+  onError?: (message: string) => boolean,
+) {
   const [byDoc, setByDoc] = useState<Record<string, Annotation[] | undefined>>({});
   const setAnnotations = useCallback(
     (change: (prev: Annotation[]) => Annotation[]) =>
@@ -89,6 +93,11 @@ export function useAnnotations(docId: string) {
   const serverIds = useRef(new Map<string, AnnotationId>());
   const errorSeq = useRef(0);
   const mounted = useRef(true);
+  // Errors arrive late: use the handler of the view that is open by then.
+  const onErrorRef = useRef(onError);
+  useEffect(() => {
+    onErrorRef.current = onError;
+  });
 
   useEffect(() => {
     mounted.current = true;
@@ -99,7 +108,7 @@ export function useAnnotations(docId: string) {
 
   const report = useCallback((message: string, err: unknown) => {
     console.warn(message, err);
-    if (!mounted.current) return;
+    if (!mounted.current || onErrorRef.current?.(message)) return;
     errorSeq.current += 1;
     setError({ id: errorSeq.current, docId, message });
   }, [docId]);

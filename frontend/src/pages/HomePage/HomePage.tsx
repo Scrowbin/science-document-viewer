@@ -309,7 +309,12 @@ export function HomePage() {
   /** Document shown in the metadata panel. */
   const panelDoc = isLibraryView ? visibleSoleDoc : activePdfDoc;
   // One list for both: whenever the viewer is shown, the panel shows the same document.
-  const annotationsState = useAnnotations(panelDoc?.id ?? '');
+  // The viewer shows annotation errors itself; in the library they appear as a toast.
+  const annotationsState = useAnnotations(panelDoc?.id ?? '', (message) => {
+    if (!isLibraryView) return false;
+    showToast(message, 'error');
+    return true;
+  });
   const isMultiSelection = isLibraryView && visibleSelectedIds.length > 1;
   const isTrashView = activeNavId === 'trash';
 
