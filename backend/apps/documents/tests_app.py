@@ -1239,6 +1239,30 @@ class CollectionOrderTests(_SharedFixture):
         self.assertEqual(order("/api/v1/collections/tree/"), [ids["alpha"], ids["Beta"], ids["Gamma"]])
 
 
+class CollectionTreePermissionTests(_SharedFixture):
+    """The tree tells each user what they may do with a collection."""
+
+    def test_each_user_gets_their_own_permission(self):
+        owner = self._as(self.owner)
+        reader = User.objects.create_user(
+            username="tree_reader", email="tree_reader@example.com", password="pw-12345-x")
+        expected = {}
+        for level in ("VIEW", "COMMENT", "EDIT"):
+            cid = owner.post("/api/v1/collections/", {"name": f"Tree {level}"}, format="json").data["id"]
+            resp = owner.post(f"/api/v1/collections/{cid}/shares/",
+                              {"shared_with_email": reader.email, "permission": level}, format="json")
+            self.assertEqual(resp.status_code, 201)
+            expected[cid] = level
+        own = self._as(reader).post("/api/v1/collections/", {"name": "Own"}, format="json").data["id"]
+
+        def levels(user):
+            return {n["id"]: n["user_permission"] for n in self._as(user).get("/api/v1/collections/tree/").data}
+
+        self.assertEqual(levels(reader), {**expected, own: "OWNER"})
+        owned = levels(self.owner)
+        self.assertEqual({cid: owned[cid] for cid in expected}, dict.fromkeys(expected, "OWNER"))
+
+
 class MalformedRequestTests(_SharedFixture):
     """Malformed input gets a 4xx answer, never a server error."""
 

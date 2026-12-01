@@ -45,10 +45,13 @@ class CollectionViewSet(viewsets.ModelViewSet):
     def tree(self, request):
         """
         Return all collections structured into a nested tree for the current user.
-        Executes in a single SQL query using in-memory dictionary-based tree building,
-        preventing N+1 queries regardless of tree depth.
+        Two SQL queries (collections, then the user's shares) whatever the tree depth.
+        `user_permission` (OWNER, EDIT, COMMENT or VIEW) tells the app which actions to offer.
         """
         user = request.user
+        shared = dict(
+            CollectionShare.objects.filter(shared_with_user=user).values_list('collection_id', 'permission')
+        )
         collections = Collection.objects.filter(
             Q(owner=user) | Q(shares__shared_with_user=user)
         ).distinct().annotate(doc_count=LIVE_DOCUMENT_COUNT).order_by(*BY_NAME)
@@ -61,6 +64,7 @@ class CollectionViewSet(viewsets.ModelViewSet):
                 'color': c.color,
                 'parent': c.parent_id,
                 'document_count': getattr(c, 'doc_count', 0),
+                'user_permission': 'OWNER' if c.owner_id == user.id else shared.get(c.id),
                 'children': [],
             }
 

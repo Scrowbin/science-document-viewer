@@ -3,6 +3,7 @@ import axios from 'axios';
 import styles from './CreateCollectionModal.module.css';
 import { COLLECTION_COLORS } from '../../constants/collectionColors';
 import type { Collection } from '../../types';
+import { flattenAddableCollections } from '../../utils/collections';
 import { FaFolderPlus, FaXmark, FaSpinner } from 'react-icons/fa6';
 import { useFocusTrap } from '../common/useFocusTrap';
 
@@ -15,23 +16,6 @@ export interface CreateCollectionModalProps {
 }
 
 const PRESET_COLORS = COLLECTION_COLORS;
-
-interface FlattenedOption {
-  id: string;
-  name: string;
-  depth: number;
-}
-
-function flattenTree(items: Collection[], depth = 0): FlattenedOption[] {
-  const result: FlattenedOption[] = [];
-  for (const item of items) {
-    result.push({ id: item.id, name: item.name, depth });
-    if (item.children && item.children.length > 0) {
-      result.push(...flattenTree(item.children, depth + 1));
-    }
-  }
-  return result;
-}
 
 export const CreateCollectionModal: React.FC<CreateCollectionModalProps> = ({ isOpen, ...rest }) => {
   if (!isOpen) return null;
@@ -50,7 +34,7 @@ const CreateCollectionDialog: React.FC<Omit<CreateCollectionModalProps, 'isOpen'
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const flatOptions = useMemo(() => flattenTree(existingCollections), [existingCollections]);
+  const flatOptions = useMemo(() => flattenAddableCollections(existingCollections), [existingCollections]);
   const idPrefix = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);

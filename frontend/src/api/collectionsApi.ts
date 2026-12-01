@@ -9,6 +9,8 @@ export interface CollectionNode {
   color?: string;
   parent?: string | number | null;
   document_count: number;
+  /** Only in the tree response. */
+  user_permission?: 'OWNER' | SharePermission | null;
   children: CollectionNode[];
 }
 

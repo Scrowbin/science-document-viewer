@@ -123,6 +123,7 @@ export interface Collection {
   parent?: string | null;
   count?: number;          // document_count from API, or locally computed
   children?: Collection[]; // nested tree children from /collections/tree/
+  permission?: 'OWNER' | SharePermission; // what the current user may do (unknown = nothing)
 }
 
 /**

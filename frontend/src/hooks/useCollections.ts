@@ -10,6 +10,7 @@ function mapNodeToCollection(node: CollectionNode): Collection {
     color: node.color,
     parent: node.parent ? String(node.parent) : null,
     count: node.document_count,
+    permission: node.user_permission ?? undefined,
     children: node.children?.map(mapNodeToCollection),
   };
 }

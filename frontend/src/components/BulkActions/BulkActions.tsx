@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import styles from './BulkActions.module.css';
 import type { Collection } from '../../types';
-import { flattenCollections } from '../../utils/collections';
+import { flattenAddableCollections } from '../../utils/collections';
 import {
   FaFolder,
   FaFolderOpen,
@@ -71,7 +71,7 @@ function CollectionPicker({
   const wrapRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const flat = flattenCollections(collections);
+  const flat = flattenAddableCollections(collections);
 
   useEffect(() => {
     if (!open) return;

@@ -7,19 +7,26 @@ export interface FlatCollection {
   color?: string;
 }
 
+/** Only the owner can rename, recolor, share or delete a collection. */
+export function ownsCollection(col: Collection): boolean {
+  return col.permission === 'OWNER';
+}
+
+/** Documents and subcollections can be added by the owner, or with an EDIT share. */
+export function canAddToCollection(col: Collection | null): boolean {
+  return col?.permission === 'OWNER' || col?.permission === 'EDIT';
+}
+
 /**
- * Flattens a nested collection tree into a depth-annotated list (pre-order),
- * for rendering indented menus and selects.
+ * The collections the user may add to, as a depth-annotated list (pre-order) for indented
+ * menus and selects. Other collections are left out, and what is below them moves up one level.
  */
-export function flattenCollections(cols: Collection[], depth = 0): FlatCollection[] {
-  const result: FlatCollection[] = [];
-  for (const col of cols) {
-    result.push({ id: col.id, name: col.name, depth, color: col.color });
-    if (col.children && col.children.length > 0) {
-      result.push(...flattenCollections(col.children, depth + 1));
-    }
-  }
-  return result;
+export function flattenAddableCollections(cols: Collection[], depth = 0): FlatCollection[] {
+  return cols.flatMap((col) => {
+    const addable = canAddToCollection(col);
+    const below = flattenAddableCollections(col.children ?? [], addable ? depth + 1 : depth);
+    return addable ? [{ id: col.id, name: col.name, depth, color: col.color }, ...below] : below;
+  });
 }
 
 /** Depth-first search for a collection by id anywhere in the tree. */

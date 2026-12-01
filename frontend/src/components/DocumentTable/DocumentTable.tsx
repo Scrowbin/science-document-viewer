@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import styles from './DocumentTable.module.css';
 import type { Document, SortKey, SortState, Collection } from '../../types';
-import { flattenCollections } from '../../utils/collections';
+import { flattenAddableCollections } from '../../utils/collections';
 import { useDocumentAccess } from '../../hooks/useDocumentAccess';
 import type { RowSelectModifiers } from '../../hooks/useDocumentSelection';
 import type { BulkActionHandlers } from '../BulkActions/BulkActions';
@@ -194,7 +194,7 @@ export const DocumentTable: React.FC<DocumentTableProps> = ({
   const submenuRef = useRef<HTMLDivElement>(null);
   const focusSubmenuOnOpen = useRef(false);
   const selectAllRef = useRef<HTMLInputElement>(null);
-  const flatCollections = flattenCollections(collections);
+  const flatCollections = flattenAddableCollections(collections);
   const getAccess = useDocumentAccess();
   // The permission of a shared document can arrive while its menu is open.
   const menuDoc = contextMenu && (documents.find((d) => d.id === contextMenu.doc.id) ?? contextMenu.doc);

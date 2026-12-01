@@ -30,7 +30,7 @@ import { useTagTooltip } from '../../hooks/useTagTooltip';
 import { CreateCollectionModal } from '../CreateCollectionModal/CreateCollectionModal';
 import { DOC_IDS_DRAG_TYPE } from '../DocumentTable/DocumentTable';
 import { setDocumentDragImage } from '../../utils/dragImage';
-import { collectionPath } from '../../utils/collections';
+import { canAddToCollection, collectionPath, ownsCollection } from '../../utils/collections';
 
 /** Enter/Space activates a custom (div) button, like a native one. */
 function activateOnKey(e: React.KeyboardEvent<HTMLElement>, action: () => void) {
@@ -381,20 +381,21 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
 
   const collectionMenuEntries = (col: Collection): ContextMenuEntry[] => {
     const entries: ContextMenuEntry[] = [];
-    if (onRenameCollection) {
+    const isOwner = ownsCollection(col);
+    if (onRenameCollection && isOwner) {
       entries.push({
         label: 'Rename…',
         icon: <FaPenToSquare />,
         onSelect: () => startRename('collection', col.id, col.name, (name) => onRenameCollection(col, name)),
       });
     }
-    if (onCreateCollection) {
+    if (onCreateCollection && canAddToCollection(col)) {
       entries.push({ label: 'New subcollection…', icon: <FaFolderPlus />, onSelect: () => openModalWithParent(col.id) });
     }
-    if (onShareCollection) {
+    if (onShareCollection && isOwner) {
       entries.push({ label: 'Share…', icon: <FaShareNodes />, onSelect: () => onShareCollection(col) });
     }
-    if (onRecolorCollection) {
+    if (onRecolorCollection && isOwner) {
       if (entries.length) entries.push({ kind: 'divider' });
       entries.push({
         kind: 'swatches',
@@ -404,9 +405,17 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         onPick: (c) => onRecolorCollection(col, c),
       });
     }
-    if (onDeleteCollection) {
+    if (onDeleteCollection && isOwner) {
       entries.push({ kind: 'divider' });
       entries.push({ label: 'Delete collection…', icon: <FaTrash />, danger: true, onSelect: () => onDeleteCollection(col) });
+    }
+    if (!entries.length) {
+      entries.push({
+        label: col.permission === 'COMMENT' ? 'Shared with you (can comment)' : 'Shared with you (view only)',
+        icon: <FaShareNodes />,
+        disabled: true,
+        onSelect: () => undefined,
+      });
     }
     return entries;
   };
@@ -495,6 +504,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
 
   const renderCollectionNode = (col: Collection, depth = 0): React.ReactNode => {
     const isActive = selectedCollectionId === col.id;
+    const canAdd = canAddToCollection(col);
     const colDocs = documents ? documents.filter((d) => !d.inTrash && d.collectionId === col.id) : [];
     const childCount = col.children?.length ?? 0;
     const hasChildren = childCount > 0;
@@ -507,7 +517,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
     const isDropTarget = dragOverColId === col.id;
     const FolderIcon = canOpen && isExpanded && !collapsed ? FaFolderOpen : FaFolder;
     const subLabel = hasChildren ? `, ${childCount} subcollection${childCount === 1 ? '' : 's'}` : '';
-    const zone = onDropDocsOnCollection
+    const zone = onDropDocsOnCollection && canAdd
       ? dropZone(
           col.id,
           (ids) => onDropDocsOnCollection(ids, col.id, col.name),
@@ -558,7 +568,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
           title={
             collapsed
               ? `${col.name} (${col.count ?? 0})`
-              : `${col.name}${subLabel}${canOpen ? '. Double-click to open or close' : ''}. Drop documents here to move them.`
+              : `${col.name}${subLabel}${canOpen ? '. Double-click to open or close' : ''}.${canAdd ? ' Drop documents here to move them.' : ''}`
           }
           {...zone}
         >
@@ -593,7 +603,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 </span>
               )}
               {col.count !== undefined && <span className={styles.sidebarBadge}>{col.count}</span>}
-              {onCreateCollection && (
+              {onCreateCollection && canAdd && (
                 <button
                   type="button"
                   className={styles.addSubCollectionBtn}

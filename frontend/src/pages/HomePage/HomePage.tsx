@@ -10,7 +10,7 @@ import { useCollections } from '../../hooks/useCollections';
 import { useRagStatusPolling } from '../../hooks/useRagStatusPolling';
 import { useDocumentSelection } from '../../hooks/useDocumentSelection';
 import { sortDocuments, filterDocuments } from '../../utils/documentFilters';
-import { collectionScope, collectionPath, withDocumentCounts } from '../../utils/collections';
+import { canAddToCollection, collectionScope, collectionPath, findCollection, withDocumentCounts } from '../../utils/collections';
 import { formatApaCitation, formatApaReferenceList, copyCitation } from '../../utils/citation';
 import { getDocumentPaperUrl } from '../../utils/format';
 import { documentsApi } from '../../api/documentsApi';
@@ -240,6 +240,9 @@ export function HomePage() {
     () => (selectedCollectionId ? collectionPath(collections, selectedCollectionId) : []),
     [collections, selectedCollectionId]
   );
+
+  const selectedCollection = selectedCollectionPath[selectedCollectionPath.length - 1] ?? null;
+  const canAddToSelected = canAddToCollection(selectedCollection);
 
   const selectedCollectionScope = useMemo(
     () => collectionScope(collections, selectedCollectionId, includeSubcollections),
@@ -679,6 +682,10 @@ export function HomePage() {
 
   const handleDropDocsOnCollection = useCallback(
     (docIds: string[], colId: string, colName: string) => {
+      if (!canAddToCollection(findCollection(collections, colId))) {
+        showToast(`You cannot add documents to "${colName}"`, 'error');
+        return;
+      }
       // Documents already filed in the target collection need no request.
       const moving = docIds.filter((id) => documents.find((d) => d.id === id)?.collectionId !== colId);
       if (moving.length === 0) {
@@ -688,7 +695,7 @@ export function HomePage() {
       if (moving.length === 1) void handleSetDocumentCollection(moving[0], colId, colName);
       else void handleBulkAction('move', moving, { collectionId: colId, collectionName: colName });
     },
-    [documents, handleSetDocumentCollection, handleBulkAction, showToast]
+    [collections, documents, handleSetDocumentCollection, handleBulkAction, showToast]
   );
 
   /** Dropped on "Unfiled Items": take the documents out of their collection. */
@@ -746,15 +753,16 @@ export function HomePage() {
     if (isTrashView) return 'Trash is empty.';
     if (selectedTag) return `No documents are tagged "${selectedTag}".`;
     if (selectedCollectionId) {
-      return includeSubcollections
-        ? 'This collection and its subcollections are empty. Drag documents onto the folder to add them.'
-        : 'No documents are filed directly in this collection. Drag documents onto the folder to add them.';
+      const empty = includeSubcollections
+        ? 'This collection and its subcollections are empty.'
+        : 'No documents are filed directly in this collection.';
+      return canAddToSelected ? `${empty} Drag documents onto the folder to add them.` : empty;
     }
     if (navItemCounts.all === 0) {
       return 'Your library is empty. Use Add → Upload PDF File, drop a PDF here, or add a paper from its DOI.';
     }
     return 'No documents in this view.';
-  }, [isLoadingDocs, loadError, documents.length, searchQuery, isTrashView, selectedTag, selectedCollectionId, includeSubcollections, navItemCounts.all]);
+  }, [isLoadingDocs, loadError, documents.length, searchQuery, isTrashView, selectedTag, selectedCollectionId, canAddToSelected, includeSubcollections, navItemCounts.all]);
 
   // ─── Render ───────────────────────────────────────────────────────────────
   return (
@@ -1065,8 +1073,13 @@ export function HomePage() {
           metadata={uploadPreviewMeta}
           onMetadataChange={handleUpdateUploadMeta}
           onConfirm={(overrides) => {
-            void handleConfirmUpload(overrides, selectedCollectionId).then((doc) => {
-              if (doc) handleOpenPdf(doc);
+            // A paper cannot be filed in a collection that is only shared for viewing or commenting.
+            void handleConfirmUpload(overrides, canAddToSelected ? selectedCollectionId : null).then((doc) => {
+              if (!doc) return;
+              handleOpenPdf(doc);
+              if (selectedCollection && !canAddToSelected) {
+                showToast(`Added to your library. You cannot add documents to "${selectedCollection.name}".`);
+              }
             });
           }}
           onClose={handleCancelUpload}

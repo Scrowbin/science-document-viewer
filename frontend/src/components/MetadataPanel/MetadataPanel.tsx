@@ -25,7 +25,7 @@ import type { AnnotationsState } from '../PdfViewer/useAnnotations';
 import { FloatingTagTooltip } from '../common/FloatingTagTooltip';
 import { useDocumentAccess } from '../../hooks/useDocumentAccess';
 import { useTagTooltip } from '../../hooks/useTagTooltip';
-import { flattenCollections } from '../../utils/collections';
+import { flattenAddableCollections } from '../../utils/collections';
 import { DATE_FORMAT_HINT, dateInputValue, formatDateTime, isValidDateInput } from '../../utils/format';
 
 /** NFR-06: the metadata panel is never narrower than this while expanded. */
@@ -799,7 +799,7 @@ export const MetadataPanel: React.FC<MetadataPanelProps> = ({
                         title={isOwner ? undefined : 'Only the owner can move this document'}
                         onChange={(e) => {
                           const selectedColId = e.target.value || null;
-                          const selectedCol = flattenCollections(collections).find(
+                          const selectedCol = flattenAddableCollections(collections).find(
                             (c) => c.id === selectedColId
                           );
                           const colName = selectedCol ? selectedCol.name : null;
@@ -814,7 +814,15 @@ export const MetadataPanel: React.FC<MetadataPanelProps> = ({
                         }}
                       >
                         <option value="">— None (Unfiled) —</option>
-                        {flattenCollections(collections).map((col) => (
+                        {/* The current collection stays visible when nothing can be added to it
+                            (or when it is the owner's private collection). */}
+                        {document.collectionId &&
+                          !flattenAddableCollections(collections).some((c) => c.id === document.collectionId) && (
+                            <option value={document.collectionId}>
+                              {document.metadata.documentGroups?.[0] || 'Current collection'}
+                            </option>
+                          )}
+                        {flattenAddableCollections(collections).map((col) => (
                           <option key={col.id} value={col.id}>
                             {`${'— '.repeat(col.depth)}${col.name}`}
                           </option>
