@@ -718,6 +718,8 @@ const PdfViewerInner: React.FC<InnerProps> = ({ doc, annotationsState, onFileAtt
     if (!pageEl || !size) return;
     const id = anno.id;
     setActiveAnnotationId(id);
+    // preventDefault above also stops the click from focusing the viewer (needed for Delete, Ctrl+C...).
+    scrollAreaRef.current?.focus({ preventScroll: true });
 
     const k = pageEl.getBoundingClientRect().width / size.width;
     const start = { mx: e.clientX, my: e.clientY, x: anno.rects[0]?.x1 ?? 0, y: anno.rects[0]?.y1 ?? 0 };
@@ -963,6 +965,16 @@ const PdfViewerInner: React.FC<InnerProps> = ({ doc, annotationsState, onFileAtt
   }, [citation, citationFirst, revealRect]);
 
   // ─── Keyboard (only while focus is inside the viewer) ──────────────────────
+  // Closing a popup removes its focused button or text box: give focus back to the viewer.
+  const isPopupOpen = Boolean(noteEditor || contextMenu || selectionPopup);
+  const wasPopupOpenRef = useRef(false);
+  useEffect(() => {
+    const closed = wasPopupOpenRef.current && !isPopupOpen;
+    wasPopupOpenRef.current = isPopupOpen;
+    const active = document.activeElement;
+    if (closed && (!active || active === document.body)) scrollAreaRef.current?.focus({ preventScroll: true });
+  }, [isPopupOpen]);
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
