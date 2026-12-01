@@ -91,6 +91,12 @@ export function useAnnotations(
   const pendingCreates = useRef(new Map<string, Promise<AnnotationId | null>>());
   /** tempId -> server id, once the create call has returned. */
   const serverIds = useRef(new Map<string, AnnotationId>());
+  /** Newest unfinished change (edit or delete) of each annotation; later changes wait for it. */
+  const unfinished = useRef(new Map<AnnotationId, { docId: string; done: Promise<unknown> }>());
+  /** Number of changes made in each document, to notice one made while its list is loading. */
+  const changeCounts = useRef<Record<string, number | undefined>>({});
+  /** What the server has for annotations with unfinished edits (the rollback target). */
+  const lastSaved = useRef(new Map<AnnotationId, Annotation>());
   const errorSeq = useRef(0);
   const mounted = useRef(true);
   // Errors arrive late: use the handler of the view that is open by then.
@@ -118,12 +124,25 @@ export function useAnnotations(
   useEffect(() => {
     if (!docId) return;
     let cancelled = false;
-    // Saved before this request: if the answer lacks one of these, it was deleted.
-    const savedBefore = new Set(serverIds.current.keys());
-    annotationsApi
-      .getDocumentAnnotations(docId)
-      .then((data) => {
-        if (cancelled) return;
+    const load = async () => {
+      for (;;) {
+        // A list read before a change reaches the server would bring back its old state.
+        await Promise.allSettled(
+          [...unfinished.current.values()].filter((c) => c.docId === docId).map((c) => c.done),
+        );
+        if (cancelled) return null;
+        // Saved before this request: if the answer lacks one of these, it was deleted.
+        const savedBefore = new Set(serverIds.current.keys());
+        const changes = changeCounts.current[docId];
+        const data = await annotationsApi.getDocumentAnnotations(docId);
+        if (cancelled) return null;
+        if (changeCounts.current[docId] === changes) return { data, savedBefore };
+      }
+    };
+    load()
+      .then((loaded) => {
+        if (cancelled || !loaded) return;
+        const { data, savedBefore } = loaded;
         const fetched = data.map((a) => ({ ...a, rects: toPdfRects(a.rects) }));
         const fetchedIds = new Set(fetched.map((a) => String(a.id)));
         // Keep annotations created locally before the list arrived (unless the list already has them).
@@ -144,13 +163,27 @@ export function useAnnotations(
     };
   }, [docId, report, setAnnotations]);
 
-  /** Runs `op` with the server id, waiting for a pending create if needed. */
+  /**
+   * Runs `op` with the server id, after a pending create and earlier changes to the same
+   * annotation: requests sent together can arrive in any order, so an older edit could win.
+   */
   const withServerId = useCallback((id: AnnotationId, op: (serverId: AnnotationId) => Promise<unknown>) => {
-    if (!isTemporaryId(id)) return op(id);
-    const pending = typeof id === 'string' ? pendingCreates.current.get(id) : undefined;
-    if (!pending) return Promise.resolve(); // local-only legacy annotation
-    return pending.then((serverId) => (serverId === null ? undefined : op(serverId)));
-  }, []);
+    const send = (): Promise<unknown> => {
+      if (!isTemporaryId(id)) return op(id);
+      const pending = typeof id === 'string' ? pendingCreates.current.get(id) : undefined;
+      if (!pending) return Promise.resolve(); // local-only legacy annotation
+      return pending.then((serverId) => (serverId === null ? undefined : op(serverId)));
+    };
+    const earlier = unfinished.current.get(id);
+    const done = earlier ? earlier.done.then(send, send) : send();
+    unfinished.current.set(id, { docId, done });
+    changeCounts.current[docId] = (changeCounts.current[docId] ?? 0) + 1;
+    const finish = () => {
+      if (unfinished.current.get(id)?.done === done) unfinished.current.delete(id);
+    };
+    done.then(finish, finish);
+    return done;
+  }, [docId]);
 
   /** Puts removed annotations back at their previous positions (rollback of a failed delete). */
   const restore = useCallback((removed: Array<{ anno: Annotation; index: number }>) => {
@@ -225,17 +258,32 @@ export function useAnnotations(
           return { ...a, ...normalized };
         }),
       );
-      withServerId(id, (serverId) => annotationsApi.updateAnnotation(serverId, normalized)).catch((err) => {
-        const previous = box.before;
-        if (previous) {
-          const restoreFields: AnnotationPatch = {};
-          for (const k of Object.keys(normalized) as Array<keyof AnnotationPatch>) {
-            (restoreFields as Record<string, unknown>)[k] = previous[k];
+      // Changes run in order, so before the first one the server has what was shown.
+      const savedVersion = () => lastSaved.current.get(id) ?? box.before;
+      withServerId(id, (serverId) => annotationsApi.updateAnnotation(serverId, normalized))
+        .then(() => {
+          const saved = savedVersion();
+          if (saved) lastSaved.current.set(id, { ...saved, ...normalized });
+        })
+        .catch((err) => {
+          const saved = savedVersion();
+          if (saved) {
+            lastSaved.current.set(id, saved);
+            const keys = Object.keys(normalized) as Array<keyof AnnotationPatch>;
+            setAnnotations((prev) =>
+              prev.map((a) => {
+                if (a.id !== id) return a;
+                // A newer edit of the same field is still on its way: leave it alone.
+                const undo = keys.filter((k) => a[k] === normalized[k]).map((k) => [k, saved[k]]);
+                return { ...a, ...Object.fromEntries(undo) };
+              }),
+            );
           }
-          setAnnotations((prev) => prev.map((a) => (a.id === id ? { ...a, ...restoreFields } : a)));
-        }
-        report(`Couldn't save the change to this ${previous ? kindLabel(previous) : 'annotation'}; it was undone.`, err);
-      });
+          report(`Couldn't save the change to this ${saved ? kindLabel(saved) : 'annotation'}; it was undone.`, err);
+        })
+        .finally(() => {
+          if (!unfinished.current.has(id)) lastSaved.current.delete(id);
+        });
     },
     [withServerId, report, setAnnotations],
   );
