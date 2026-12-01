@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import styles from './TabBar.module.css';
 import type { AppTab } from '../../types';
 import { FaBookBookmark, FaFilePdf, FaPlus, FaXmark } from 'react-icons/fa6';
@@ -21,6 +21,11 @@ export const TabBar: React.FC<TabBarProps> = ({
   const tabRefs = useRef(new Map<string, HTMLDivElement>());
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform);
   const modLabel = isMac ? 'Cmd' : 'Ctrl';
+
+  // With many tabs the bar scrolls: keep the active tab in view.
+  useEffect(() => {
+    tabRefs.current.get(activeTabId)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [activeTabId]);
 
   /** Arrow keys / Home / End move focus between tabs (roving tabindex); Enter/Space activates. */
   const focusTabAt = (index: number) => {
