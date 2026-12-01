@@ -45,6 +45,7 @@ export const MainToolbar: React.FC<MainToolbarProps> = ({
 
   const handleActionClick = (type: 'DOI' | 'Upload PDF') => {
     setDropdownOpen(false);
+    buttonRef.current?.focus(); // the menu item disappears: a dialog returns focus here when it closes
     onAddFromOption(type);
   };
 

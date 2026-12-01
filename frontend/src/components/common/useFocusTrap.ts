@@ -9,6 +9,8 @@ export interface FocusTrapOptions {
   onEscape?: () => void;
   /** Element focused when the trap starts; defaults to the first focusable or the container. */
   initialFocusRef?: RefObject<HTMLElement | null>;
+  /** For a dialog component that stays mounted while closed; defaults to true. */
+  active?: boolean;
 }
 
 /**
@@ -22,9 +24,10 @@ export function useFocusTrap(containerRef: RefObject<HTMLElement | null>, option
     optionsRef.current = options;
   });
 
+  const isActive = options.active ?? true;
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!isActive || !container) return;
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     const initial = optionsRef.current.initialFocusRef?.current;
@@ -54,7 +57,7 @@ export function useFocusTrap(containerRef: RefObject<HTMLElement | null>, option
       const first = items[0];
       const last = items[items.length - 1];
       const active = document.activeElement;
-      if (e.shiftKey && (active === first || !container.contains(active))) {
+      if (e.shiftKey && (active === first || active === container || !container.contains(active))) {
         e.preventDefault();
         last.focus();
       } else if (!e.shiftKey && (active === last || !container.contains(active))) {
@@ -68,5 +71,5 @@ export function useFocusTrap(containerRef: RefObject<HTMLElement | null>, option
       document.removeEventListener('keydown', onKeyDown);
       if (previouslyFocused && document.contains(previouslyFocused)) previouslyFocused.focus();
     };
-  }, [containerRef]);
+  }, [containerRef, isActive]);
 }

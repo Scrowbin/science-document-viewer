@@ -288,10 +288,10 @@ export const DocumentTable: React.FC<DocumentTableProps> = ({
     if (restoreFocus) target?.focus();
   };
 
-  /** Runs a menu action and closes the menu. */
+  /** Closes the menu and runs an action. Focus returns to the row first, so a dialog can give it back. */
   const act = (fn: () => void) => () => {
+    closeMenu(true);
     fn();
-    closeMenu(false);
   };
 
   const handleMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {

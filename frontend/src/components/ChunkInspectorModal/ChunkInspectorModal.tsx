@@ -4,6 +4,7 @@ import styles from './ChunkInspectorModal.module.css';
 import type { ChunkStrategy, DocumentChunk } from '../../api/documentsApi';
 import { ragApi, type ChunkInspection } from '../../api/ragApi';
 import type { ChunkParent, Document } from '../../types';
+import { useFocusTrap } from '../common/useFocusTrap';
 import {
   FaXmark,
   FaCopy,
@@ -158,28 +159,7 @@ export const ChunkInspectorModal: React.FC<ChunkInspectorModalProps> = ({
     return () => controller.abort();
   }, [isOpen, document?.id, strategy, maxTokens, overlap, refreshKey]);
 
-  const onCloseRef = useRef(onClose);
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
-
-  // Escape closes; focus moves into the dialog and back to where it was on close.
-  useEffect(() => {
-    if (!isOpen) return;
-    const previouslyFocused = window.document.activeElement as HTMLElement | null;
-    dialogRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onCloseRef.current();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      previouslyFocused?.focus?.();
-    };
-  }, [isOpen]);
+  useFocusTrap(dialogRef, { onEscape: onClose, initialFocusRef: dialogRef, active: isOpen && document !== null });
 
   const handleCopy = (chunkId: string, text: string) => {
     if (!navigator.clipboard) {
