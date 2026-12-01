@@ -969,6 +969,40 @@ class AnnotationRouterTests(_SharedFixture):
                          status.HTTP_204_NO_CONTENT)
 
 
+class PartialUpdateTests(_SharedFixture):
+    def _dated(self):
+        from datetime import datetime, timezone as tz
+        Document.objects.filter(id=self.doc.id).update(date=datetime(2016, 5, 1, tzinfo=tz.utc))
+        return f"/api/v1/documents/{self.doc.id}/"
+
+    def test_update_without_a_date_keeps_it(self):
+        url = self._dated()
+        c = self._as(self.owner)
+        collection = self.Collection.objects.create(owner=self.owner, name="Target")
+        for body, fmt in (({"title": "Renamed"}, "json"), ({"primary_collection": collection.id}, "json"),
+                          ({"tag_names": ["t"]}, "json"), ({"title": "Form"}, "multipart")):
+            with self.subTest(body=body, format=fmt):
+                self.assertEqual(c.patch(url, body, format=fmt).status_code, status.HTTP_200_OK)
+                self.doc.refresh_from_db()
+                self.assertIsNotNone(self.doc.date)
+                self.assertEqual(self.doc.date.year, 2016)
+
+    def test_date_can_still_be_cleared_or_shortened(self):
+        c = self._as(self.owner)
+        for value in (None, "", "  "):
+            url = self._dated()
+            self.assertEqual(c.patch(url, {"date": value}, format="json").status_code, status.HTTP_200_OK)
+            self.doc.refresh_from_db()
+            self.assertIsNone(self.doc.date, repr(value))
+        for value, expected in (("2019", (2019, 1)), ("2020-07", (2020, 7))):
+            self.assertEqual(c.patch(url, {"date": value}, format="json").status_code, status.HTTP_200_OK)
+            self.doc.refresh_from_db()
+            self.assertEqual((self.doc.date.year, self.doc.date.month), expected)
+        created = c.post("/api/v1/documents/", {"title": "No date"}, format="json")
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED)
+        self.assertIsNone(Document.objects.get(id=created.data["id"]).date)
+
+
 class TagVisibilityTests(_SharedFixture):
     def test_tags_limited_to_accessible_documents(self):
         from .models import Tag

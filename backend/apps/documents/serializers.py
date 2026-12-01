@@ -170,10 +170,15 @@ class DocumentCreateUpdateSerializer(serializers.ModelSerializer):
                 else:
                     plain[key] = data[key]
             data = plain
+        elif isinstance(data, dict):
+            data = dict(data)  # never modify request.data
+        else:
+            return super().to_internal_value(data)  # not an object: DRF answers 400
 
         # Normalize date: "2016" → "2016-01-01T00:00:00Z", "2016-05" → "2016-05-01T00:00:00Z"
+        # An update that does not send a date must keep the stored one.
         date_val = data.get('date')
-        if date_val is None or (isinstance(date_val, str) and not date_val.strip()):
+        if 'date' in data and (date_val is None or (isinstance(date_val, str) and not date_val.strip())):
             data['date'] = None
         elif isinstance(date_val, str):
             cleaned = date_val.strip()
