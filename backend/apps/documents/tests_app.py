@@ -1167,6 +1167,14 @@ class DuplicateDocumentTests(_SharedFixture):
         self.assertEqual(Document.objects.get(id=resp.data["id"]).extra, "The abstract.")
 
 
+class DocumentListTests(_SharedFixture):
+    def test_list_has_the_fields_citations_need(self):
+        fields = {"archive_id": "arXiv:1706.03762", "genre": "Preprint", "loc_in_archive": "Vol. 88, Issue 4"}
+        Document.objects.filter(id=self.doc.id).update(**fields)
+        row = next(d for d in self._as(self.owner).get("/api/v1/documents/").data if d["id"] == self.doc.id)
+        self.assertEqual({k: row[k] for k in fields}, fields)
+
+
 class MalformedRequestTests(_SharedFixture):
     """Malformed input gets a 4xx answer, never a server error."""
 

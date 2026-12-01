@@ -97,7 +97,10 @@ function doiUrl(doi: string): string {
 function preprintServer(doc: Document): string | null {
   const m = doc.metadata;
   const hay = `${m.repository} ${m.doi} ${m.url} ${m.archiveId}`.toLowerCase();
-  for (const [key, label] of Object.entries(PREPRINT_SERVERS)) if (hay.includes(key)) return label;
+  // Whole names only: "mosfet" is not OSF, and PsyArXiv is not arXiv.
+  for (const [key, label] of Object.entries(PREPRINT_SERVERS)) {
+    if (new RegExp(`(?<![a-z])${key}(?![a-z])`).test(hay)) return label;
+  }
   if (/^preprint$/i.test(m.itemType) || /preprint/i.test(m.genre)) return m.repository || null;
   return null;
 }
@@ -112,8 +115,8 @@ function arxivId(doc: Document): string {
 
 /** "Vol. 88, Issue 4, pp. 102-118" -> { volume: '88', issue: '4', pages: '102–118' } */
 function volumeIssuePages(text: string): { volume?: string; issue?: string; pages?: string } {
-  const volume = /\bvol(?:ume)?\.?\s*(\w+)/i.exec(text)?.[1];
-  const issue = /\b(?:issue|no\.?|number)\s*(\w+)/i.exec(text)?.[1];
+  const volume = /\bvol(?:ume)?\.?\s*(\d\w*)/i.exec(text)?.[1];
+  const issue = /\b(?:issue|no\.?|number)\s*(\d\w*(?:[-–]\d\w*)?)/i.exec(text)?.[1];
   const pages = /\bpp?\.?\s*(\d+\s*[-–]\s*\d+|\d+)/i.exec(text)?.[1]?.replace(/\s*[-–]\s*/, '–');
   return { volume, issue, pages };
 }
@@ -136,7 +139,8 @@ export function formatApaCitation(doc: Document): Citation {
   if (authors) push(`${endWithPeriod(authors)} (${year}).`);
 
   const server = preprintServer(doc);
-  const vip = volumeIssuePages(`${m.locationInArchive} ${m.extra}`);
+  // Not from `extra`: it holds the abstract ("a large volume of data").
+  const vip = volumeIssuePages(m.locationInArchive);
   const isJournal = !server && Boolean(m.repository) && Boolean(vip.volume);
 
   if (server) {

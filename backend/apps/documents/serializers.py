@@ -105,6 +105,8 @@ class DocumentListSerializer(FileUrlMixin, serializers.ModelSerializer):
         model = Document
         fields = (
             'id', 'owner_username', 'title', 'short_title', 'item_type', 'repository',
+            # archive_id, genre and loc_in_archive are needed to copy citations from the list
+            'archive_id', 'genre', 'loc_in_archive',
             'doi', 'url', 'date', 'authors', 'tags', 'primary_collection',
             'primary_collection_name', 'file_url', 'file_size', 'rag_status',
             'in_trash', 'is_publication', 'is_duplicate', 'last_read',
