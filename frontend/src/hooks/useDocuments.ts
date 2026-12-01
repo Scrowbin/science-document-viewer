@@ -116,7 +116,7 @@ const BULK_VERBS: Record<BulkAction, { done: string; failed: string }> = {
 const FAILURE_REASONS: Record<string, string> = {
   permission_denied: 'permission denied',
   not_found: 'not found',
-  error: 'server error',
+  error: 'server or connection error',
 };
 
 function plural(n: number): string {

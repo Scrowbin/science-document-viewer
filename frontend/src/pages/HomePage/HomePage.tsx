@@ -651,9 +651,7 @@ export function HomePage() {
     if (!ok) return;
     closeTabsForDocuments(ids);
     clearSelection();
-    for (let i = 0; i < ids.length; i += 500) {
-      await handleBulkAction('delete', ids.slice(i, i + 500)); // server limit: 500 ids per request
-    }
+    await handleBulkAction('delete', ids);
   }, [documents, closeTabsForDocuments, clearSelection, handleBulkAction]);
 
   const handleAddToCollection = useCallback(

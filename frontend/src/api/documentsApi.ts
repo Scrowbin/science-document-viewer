@@ -131,6 +131,9 @@ export function mapDjangoDocToFrontend(doc: DjangoDocumentRaw): Document {
   };
 }
 
+/** Server limit for one bulk request (BULK_MAX_IDS). */
+const BULK_MAX_IDS = 500;
+
 export const documentsApi = {
   /**
    * Fetch documents with optional filtering.
@@ -201,20 +204,30 @@ export const documentsApi = {
   },
 
   /**
-   * Apply one action to many documents in a single request. The server checks each
-   * document separately and reports which ids succeeded and which failed (and why).
+   * Apply one action to many documents, in as few requests as the server limit allows. The
+   * server checks each document separately and reports which ids succeeded and which failed
+   * (and why). If a later request fails, its documents and the rest are reported as failed.
    */
   async bulkAction(request: BulkActionRequest): Promise<BulkActionResult> {
-    const res = await apiClient.post<BulkActionResponseRaw>('/documents/bulk/', {
-      action: request.action,
-      ids: request.ids.map((id) => Number(id)),
-      ...(request.collectionId != null ? { collection_id: Number(request.collectionId) } : {}),
-      ...(request.tag != null ? { tag: request.tag } : {}),
-    });
-    return {
-      succeeded: res.data.succeeded.map(String),
-      failed: res.data.failed.map((f) => ({ id: String(f.id), reason: f.reason, detail: f.detail })),
-    };
+    const result: BulkActionResult = { succeeded: [], failed: [] };
+    for (let i = 0; i < request.ids.length; i += BULK_MAX_IDS) {
+      try {
+        const res = await apiClient.post<BulkActionResponseRaw>('/documents/bulk/', {
+          action: request.action,
+          ids: request.ids.slice(i, i + BULK_MAX_IDS).map((id) => Number(id)),
+          ...(request.collectionId != null ? { collection_id: Number(request.collectionId) } : {}),
+          ...(request.tag != null ? { tag: request.tag } : {}),
+        });
+        result.succeeded.push(...res.data.succeeded.map(String));
+        result.failed.push(...res.data.failed.map((f) => ({ id: String(f.id), reason: f.reason, detail: f.detail })));
+      } catch (err) {
+        if (i === 0) throw err;
+        console.warn('A later part of a bulk action failed:', err);
+        result.failed.push(...request.ids.slice(i).map((id) => ({ id: String(id), reason: 'error' })));
+        break;
+      }
+    }
+    return result;
   },
 
   /**
