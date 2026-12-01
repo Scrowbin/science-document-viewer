@@ -251,46 +251,88 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
     setDocuments((prev) => prev.map((d) => (d.id === doc.id ? doc : d)));
   }, []);
 
-  /** Newest unfinished save of each document; later saves and detail requests wait for it. */
-  const unfinishedSaves = useRef(new Map<string, Promise<unknown>>());
-  /** Saves started per document, to notice one started while its detail is loading. */
-  const saveCounts = useRef(new Map<string, number>());
+  /** Newest unfinished change of each document; later changes and detail requests wait for it. */
+  const unfinished = useRef(new Map<string, Promise<unknown>>());
+  /** Changes started per document, to notice one started meanwhile. */
+  const changeCounts = useRef(new Map<string, number>());
+  /** Number of unfinished `saveDocument` calls per document. */
+  const pendingSaves = useRef(new Map<string, number>());
   /** What the server has for documents with unfinished saves (the rollback target). */
   const lastSaved = useRef(new Map<string, Document>());
 
   /**
-   * Shows `optimistic` at once and saves it. Saves of one document run in order: each sends whole
-   * lists (tags, authors), so an older one arriving last would drop the newer change. Only the
-   * last one updates the screen: with its answer, or with the last saved version if it failed.
+   * Sends a change after the earlier ones to the same documents. Some changes send whole lists
+   * (tags, authors), so an older one arriving last would drop a newer one.
+   */
+  const inOrder = useCallback(<T,>(ids: string[], send: () => Promise<T>): Promise<T> => {
+    const earlier = ids.flatMap((id) => unfinished.current.get(id) ?? []);
+    const request = earlier.length > 0 ? Promise.allSettled(earlier).then(send) : send();
+    ids.forEach((id) => {
+      unfinished.current.set(id, request);
+      changeCounts.current.set(id, (changeCounts.current.get(id) ?? 0) + 1);
+    });
+    const finish = () => ids.forEach((id) => {
+      if (unfinished.current.get(id) === request) unfinished.current.delete(id);
+    });
+    request.then(finish, finish);
+    return request;
+  }, []);
+
+  /** Re-fetch one document's detail (includes rag_status and user_permission). */
+  const refreshDocument = useCallback(async (docId: string) => {
+    try {
+      for (;;) {
+        // A detail read before a change reaches the server would bring back the old values.
+        while (unfinished.current.has(docId)) {
+          await unfinished.current.get(docId)?.catch(() => undefined);
+        }
+        const changes = changeCounts.current.get(docId);
+        const fresh = await documentsApi.getDocument(docId);
+        if (changeCounts.current.get(docId) === changes) {
+          replaceDoc(fresh);
+          return;
+        }
+      }
+    } catch (err) {
+      if (axios.isAxiosError(err) && err.response?.status === 404) {
+        setDocuments((prev) => prev.filter((d) => d.id !== docId));
+        return;
+      }
+      throw err;
+    }
+  }, [replaceDoc]);
+
+  /**
+   * Shows `optimistic` at once and saves it. If no newer change was made, the screen then gets the
+   * server's answer, or the last saved version after a failure. A failure also reads the document
+   * again, because newer changes may have been made on top of the failed one.
    */
   const saveDocument = useCallback(async (optimistic: Document, send: () => Promise<Document>) => {
     const id = optimistic.id;
     const previous = findDoc(id);
-    if (previous && !lastSaved.current.has(id)) lastSaved.current.set(id, previous);
+    const saves = pendingSaves.current.get(id) ?? 0;
+    if (previous && saves === 0) lastSaved.current.set(id, previous);
+    pendingSaves.current.set(id, saves + 1);
     replaceDoc(optimistic);
 
-    const earlier = unfinishedSaves.current.get(id);
-    const request = earlier ? earlier.then(send, send) : send();
-    unfinishedSaves.current.set(id, request);
-    saveCounts.current.set(id, (saveCounts.current.get(id) ?? 0) + 1);
-    const isLast = () => unfinishedSaves.current.get(id) === request;
+    const request = inOrder([id], send);
+    const change = changeCounts.current.get(id);
+    const isNewest = () => changeCounts.current.get(id) === change;
     try {
       const updated = await request;
       // The PATCH response may not carry every field (e.g. user_permission); keep what we knew.
       const saved = { ...updated, userPermission: updated.userPermission ?? optimistic.userPermission };
       lastSaved.current.set(id, saved);
-      if (isLast()) replaceDoc(saved);
+      if (isNewest()) replaceDoc(saved);
     } catch (err) {
       const saved = lastSaved.current.get(id);
-      if (saved && isLast()) replaceDoc(saved);
+      if (saved && isNewest()) replaceDoc(saved);
+      refreshDocument(id).catch(() => undefined);
       throw err;
     } finally {
-      if (isLast()) {
-        unfinishedSaves.current.delete(id);
-        lastSaved.current.delete(id);
-      }
+      pendingSaves.current.set(id, (pendingSaves.current.get(id) ?? 1) - 1);
     }
-  }, [findDoc, replaceDoc]);
+  }, [findDoc, replaceDoc, inOrder, refreshDocument]);
 
   // Fetch live documents on mount / reload
   useEffect(() => {
@@ -339,30 +381,6 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
 
   const reloadDocuments = useCallback(() => setReloadKey((k) => k + 1), []);
 
-  /** Re-fetch one document's detail (includes rag_status and user_permission). */
-  const refreshDocument = useCallback(async (docId: string) => {
-    try {
-      for (;;) {
-        // A detail read before a save reaches the server would bring back the old values.
-        while (unfinishedSaves.current.has(docId)) {
-          await unfinishedSaves.current.get(docId)?.catch(() => undefined);
-        }
-        const saves = saveCounts.current.get(docId);
-        const fresh = await documentsApi.getDocument(docId);
-        if (saveCounts.current.get(docId) === saves) {
-          replaceDoc(fresh);
-          return;
-        }
-      }
-    } catch (err) {
-      if (axios.isAxiosError(err) && err.response?.status === 404) {
-        setDocuments((prev) => prev.filter((d) => d.id !== docId));
-        return;
-      }
-      throw err;
-    }
-  }, [replaceDoc]);
-
   const setDocumentRagStatus = useCallback((docId: string, status: RagStatus) => {
     setDocuments((prev) => prev.map((d) => (d.id === docId ? { ...d, ragStatus: status } : d)));
   }, []);
@@ -394,10 +412,10 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
 
     try {
       if (permanent) {
-        await documentsApi.deleteDocument(docId);
+        await inOrder([docId], () => documentsApi.deleteDocument(docId));
         showToast('Document permanently deleted');
       } else {
-        await documentsApi.toggleTrash(docId);
+        await inOrder([docId], () => documentsApi.toggleTrash(docId));
         showToast('Moved document to Trash');
       }
     } catch (err) {
@@ -415,19 +433,19 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
       );
       showToast(describeApiError(err, permanent ? 'Failed to delete document' : 'Failed to move document to Trash'), 'error');
     }
-  }, [showToast]);
+  }, [inOrder, showToast]);
 
   const handleRestoreDocument = useCallback(async (docId: string) => {
     setDocuments((prev) => prev.map((d) => (d.id === docId ? { ...d, inTrash: false } : d)));
     try {
-      await documentsApi.toggleTrash(docId);
+      await inOrder([docId], () => documentsApi.toggleTrash(docId));
       showToast('Restored document to library');
     } catch (err) {
       console.warn('Restore failed, rolling back:', err);
       setDocuments((prev) => prev.map((d) => (d.id === docId ? { ...d, inTrash: true } : d)));
       showToast(describeApiError(err, 'Failed to restore document'), 'error');
     }
-  }, [showToast]);
+  }, [inOrder, showToast]);
 
   const handleUpdateDocument = useCallback(async (updatedDoc: Document): Promise<boolean> => {
     const previous = findDoc(updatedDoc.id);
@@ -465,7 +483,7 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
     const optimistic = wasRead ? '' : new Date().toISOString();
     setDocuments((prev) => prev.map((d) => (d.id === doc.id ? { ...d, lastRead: optimistic } : d)));
     try {
-      const res = await documentsApi.toggleRead(doc.id);
+      const res = await inOrder([doc.id], () => documentsApi.toggleRead(doc.id));
       setDocuments((prev) => prev.map((d) => (d.id === doc.id ? { ...d, lastRead: res.last_read ?? '' } : d)));
       showToast(wasRead ? 'Marked as unread' : 'Marked as read');
     } catch (err) {
@@ -473,31 +491,31 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
       setDocuments((prev) => prev.map((d) => (d.id === doc.id ? { ...d, lastRead: doc.lastRead } : d)));
       showToast(describeApiError(err, 'Failed to update read status'), 'error');
     }
-  }, [showToast]);
+  }, [inOrder, showToast]);
 
   const handleMarkRead = useCallback(async (doc: Document) => {
     const optimistic = new Date().toISOString();
     setDocuments((prev) => prev.map((d) => (d.id === doc.id ? { ...d, lastRead: optimistic } : d)));
     try {
-      const res = await documentsApi.markRead(doc.id);
+      const res = await inOrder([doc.id], () => documentsApi.markRead(doc.id));
       setDocuments((prev) => prev.map((d) => (d.id === doc.id ? { ...d, lastRead: res.last_read ?? optimistic } : d)));
     } catch (err) {
       console.warn('Mark read failed:', err);
     }
-  }, []);
+  }, [inOrder]);
 
   const handleTogglePublication = useCallback(async (doc: Document) => {
     const next = !doc.isPublication;
     setDocuments((prev) => prev.map((d) => (d.id === doc.id ? { ...d, isPublication: next } : d)));
     try {
-      await documentsApi.updateDocument(doc.id, { is_publication: next });
+      await inOrder([doc.id], () => documentsApi.updateDocument(doc.id, { is_publication: next }));
       showToast(next ? 'Added to My Publications' : 'Removed from My Publications');
     } catch (err) {
       console.warn('Toggle publication failed, rolling back:', err);
       setDocuments((prev) => prev.map((d) => (d.id === doc.id ? { ...d, isPublication: doc.isPublication } : d)));
       showToast(describeApiError(err, 'Failed to update My Publications'), 'error');
     }
-  }, [showToast]);
+  }, [inOrder, showToast]);
 
   const retryingIndexRef = useRef(new Set<string>());
   const handleRetryIndexing = useCallback(async (doc: Document) => {
@@ -615,12 +633,12 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
     };
 
     try {
-      const result = await documentsApi.bulkAction({
+      const result = await inOrder(unique, () => documentsApi.bulkAction({
         action,
         ids: unique,
         collectionId: opts.collectionId,
         tag: opts.tag,
-      });
+      }));
       rollback(result.failed.map((f) => f.id));
       showToast(describeBulkOutcome(action, result, opts), result.failed.length > 0 ? 'error' : 'success');
       return result;
@@ -630,7 +648,7 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
       showToast(describeApiError(err, `Could not update ${plural(unique.length)}`), 'error');
       return null;
     }
-  }, [showToast]);
+  }, [inOrder, showToast]);
 
   /** Tag rows are shared by all users, so a tag is renamed per document: add the new name, then
    *  remove the old one from the documents that got it. Documents without EDIT permission keep it. */
@@ -638,10 +656,13 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
     const ids = documentsRef.current.filter((d) => d.metadata.tags?.includes(oldTag)).map((d) => d.id);
     if (ids.length === 0 || oldTag === newTag) return false;
     try {
-      const added = await documentsApi.bulkAction({ action: 'add_tag', ids, tag: newTag });
-      const removed = added.succeeded.length
-        ? await documentsApi.bulkAction({ action: 'remove_tag', ids: added.succeeded, tag: oldTag })
-        : { succeeded: [], failed: [] };
+      const { added, removed } = await inOrder(ids, async () => {
+        const first = await documentsApi.bulkAction({ action: 'add_tag', ids, tag: newTag });
+        const second = first.succeeded.length
+          ? await documentsApi.bulkAction({ action: 'remove_tag', ids: first.succeeded, tag: oldTag })
+          : { succeeded: [], failed: [] };
+        return { added: first, removed: second };
+      });
       const addedSet = new Set(added.succeeded);
       const renamed = new Set(removed.succeeded);
       setDocuments((prev) =>
@@ -666,7 +687,7 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
       showToast(describeApiError(err, 'Could not rename the tag'), 'error');
       return false;
     }
-  }, [showToast]);
+  }, [inOrder, showToast]);
 
   const handleDeleteTag = useCallback(async (tag: string): Promise<boolean> => {
     const ids = documentsRef.current.filter((d) => d.metadata.tags?.includes(tag)).map((d) => d.id);
