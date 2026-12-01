@@ -1263,6 +1263,66 @@ class CollectionTreePermissionTests(_SharedFixture):
         self.assertEqual({cid: owned[cid] for cid in expected}, dict.fromkeys(expected, "OWNER"))
 
 
+class FindFullTextRaceTests(_SharedFixture):
+    """The download can take a while; the paper may change before the PDF is saved."""
+
+    def setUp(self):
+        super().setUp()
+        self.paper = Document.objects.create(owner=self.owner, title="No PDF yet", doi="10.1000/x")
+        self.share = DocumentShare.objects.create(
+            document=self.paper, shared_with_user=self.editor, permission="EDIT")
+
+    def _find(self, user, during=lambda: None):
+        def download(*args):
+            during()
+            return "found.pdf", PDF_BYTES
+
+        client = self._as(user)
+        client.raise_request_exception = False  # report a crash as a 500 response
+        with patch("apps.documents.views.find_and_download_full_text", side_effect=download):
+            return client.post(f"/api/v1/documents/{self.paper.id}/find-full-text/")
+
+    def _stored(self):
+        return sorted(f for _, _, files in os.walk(self._media.name) for f in files if f.startswith("found"))
+
+    def test_saves_the_pdf(self):
+        resp = self._find(self.editor)
+        self.assertEqual(resp.status_code, 200)
+        self.paper.refresh_from_db()
+        self.assertEqual(len(self._stored()), 1)
+        self.assertEqual(self.paper.rag_status, "PENDING")
+        self.assertEqual(self.paper.file_size, len(PDF_BYTES))
+        self.trigger.assert_called_once()
+
+    def test_paper_deleted_during_the_download(self):
+        resp = self._find(self.owner, lambda: Document.objects.filter(id=self.paper.id).delete())
+        self.assertEqual(resp.status_code, 404)
+        self.assertEqual(self._stored(), [])
+        self.trigger.assert_not_called()
+
+    def test_pdf_attached_during_the_download_is_kept(self):
+        def attach():
+            doc = Document.objects.get(id=self.paper.id)
+            doc.file.save("mine.pdf", SimpleUploadedFile("mine.pdf", PDF_BYTES), save=True)
+
+        resp = self._find(self.owner, attach)
+        self.assertEqual(resp.status_code, 200)
+        self.paper.refresh_from_db()
+        self.assertIn("mine", self.paper.file.name)
+        self.assertEqual(self._stored(), [])
+        self.trigger.assert_not_called()
+
+    def test_edit_access_removed_during_the_download(self):
+        def downgrade():
+            DocumentShare.objects.filter(id=self.share.id).update(permission="VIEW")
+
+        resp = self._find(self.editor, downgrade)
+        self.assertEqual(resp.status_code, 403)
+        self.paper.refresh_from_db()
+        self.assertFalse(self.paper.file)
+        self.assertEqual(self._stored(), [])
+
+
 class MalformedRequestTests(_SharedFixture):
     """Malformed input gets a 4xx answer, never a server error."""
 

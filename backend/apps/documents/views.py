@@ -560,11 +560,19 @@ class DocumentViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_404_NOT_FOUND,
             )
         filename, content = result
-        doc.file.save(filename, ContentFile(content), save=False)
-        doc.file_size = len(content)
-        doc.rag_status = "PENDING"
-        doc.save(update_fields=["file", "file_size", "rag_status"])
-        _schedule_ingestion(doc)
+        # The download can take a while: check again that the paper still exists, that the user
+        # may still edit it and that nobody attached a PDF meanwhile.
+        with transaction.atomic():
+            doc = get_object_or_404(Document.objects.select_for_update(), id=doc.id)
+            self.check_object_permissions(request, doc)
+            attach = not (doc.file and os.path.exists(doc.file.path))
+            if attach:
+                doc.file.save(filename, ContentFile(content), save=False)
+                doc.file_size = len(content)
+                doc.rag_status = "PENDING"
+                doc.save(update_fields=["file", "file_size", "rag_status"])
+        if attach:
+            _schedule_ingestion(doc)
         return Response(DocumentDetailSerializer(doc, context={"request": request}).data)
 
     @action(detail=True, methods=["post"], url_path="duplicate")
