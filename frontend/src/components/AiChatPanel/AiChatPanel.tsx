@@ -316,6 +316,8 @@ export const AiChatPanel: React.FC<AiChatPanelProps> = ({
   const handleSendMessage = (textToSend?: string) => {
     const query = (textToSend ?? inputQuery).trim();
     if (!query || query.length > MAX_QUESTION_CHARS) return;
+    // Enter also works while an answer is on its way: keep the typed question.
+    if (submittingRef.current || isBusy || inputDisabled) return;
     if (textToSend === undefined) setInputQuery('');
     // Whole-document requests ("summarize this paper", "what is this paper about") match no
     // single passage, so they go to the summary endpoint instead of passage retrieval.
