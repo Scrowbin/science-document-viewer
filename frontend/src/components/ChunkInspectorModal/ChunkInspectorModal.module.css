@@ -11,7 +11,7 @@
 }
 
 .modalDialog {
-  background-color: var(--bg-primary, #ffffff);
+  background-color: var(--bg-elevated);
   color: var(--text-primary, #1e293b);
   border-radius: 12px;
   width: 90vw;
@@ -31,7 +31,7 @@
   justify-content: space-between;
   padding: 16px 24px;
   border-bottom: 1px solid var(--border-color, #e2e8f0);
-  background-color: var(--bg-secondary, #f8fafc);
+  background-color: var(--bg-panel);
 }
 
 .modalTitleGroup {
@@ -77,14 +77,14 @@
 }
 
 .modalCloseBtn:hover {
-  background-color: var(--hover-bg, #e2e8f0);
+  background-color: var(--bg-hover);
   color: var(--text-primary, #0f172a);
 }
 
 /* Toolbar & Settings */
 .toolbarSection {
   padding: 14px 24px;
-  background-color: var(--bg-primary, #ffffff);
+  background-color: var(--bg-elevated);
   border-bottom: 1px solid var(--border-color, #e2e8f0);
   display: flex;
   flex-direction: column;
@@ -101,7 +101,7 @@
 
 .pillGroup {
   display: flex;
-  background-color: var(--bg-secondary, #f1f5f9);
+  background-color: var(--bg-panel);
   padding: 3px;
   border-radius: 8px;
   border: 1px solid var(--border-color, #e2e8f0);
@@ -150,7 +150,7 @@
   padding: 4px 8px;
   border: 1px solid var(--border-color, #cbd5e1);
   border-radius: 6px;
-  background-color: var(--bg-primary, #ffffff);
+  background-color: var(--bg-elevated);
   color: var(--text-primary, #0f172a);
   font-size: 0.82rem;
   text-align: center;
@@ -162,7 +162,7 @@
   padding: 6px 12px;
   border: 1px solid var(--border-color, #cbd5e1);
   border-radius: 6px;
-  background-color: var(--bg-primary, #ffffff);
+  background-color: var(--bg-elevated);
   color: var(--text-primary, #0f172a);
   font-size: 0.82rem;
 }
@@ -179,12 +179,12 @@
   grid-template-columns: repeat(4, 1fr);
   gap: 12px;
   padding: 12px 24px;
-  background-color: var(--bg-secondary, #f8fafc);
+  background-color: var(--bg-panel);
   border-bottom: 1px solid var(--border-color, #e2e8f0);
 }
 
 .metricCard {
-  background-color: var(--bg-primary, #ffffff);
+  background-color: var(--bg-elevated);
   border: 1px solid var(--border-color, #e2e8f0);
   border-radius: 8px;
   padding: 8px 12px;
@@ -218,7 +218,9 @@
 }
 
 .chunkCard {
-  background-color: var(--bg-primary, #ffffff);
+  /* The list scrolls; without this the cards shrink and hide their text. */
+  flex-shrink: 0;
+  background-color: var(--bg-elevated);
   border: 1px solid var(--border-color, #e2e8f0);
   border-radius: 8px;
   overflow: hidden;
@@ -235,7 +237,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 10px 14px;
-  background-color: var(--bg-secondary, #f8fafc);
+  background-color: var(--bg-panel);
   border-bottom: 1px solid var(--border-color, #e2e8f0);
   gap: 8px;
 }
@@ -260,7 +262,7 @@
 .badgeSection {
   font-size: 0.75rem;
   font-weight: 600;
-  background-color: var(--bg-secondary, #f1f5f9);
+  background-color: var(--bg-panel);
   color: var(--text-primary, #334155);
   padding: 2px 8px;
   border-radius: 4px;
@@ -288,7 +290,7 @@
 }
 
 .copyBtn:hover {
-  background-color: var(--bg-secondary, #f1f5f9);
+  background-color: var(--bg-panel);
   color: var(--text-primary, #0f172a);
 }
 

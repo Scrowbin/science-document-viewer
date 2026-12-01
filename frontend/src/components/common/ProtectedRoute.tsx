@@ -23,7 +23,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
           justifyContent: 'center',
           height: '100vh',
           width: '100vw',
-          backgroundColor: 'var(--bg-primary, #1e1e2e)',
+          backgroundColor: 'var(--bg-app)',
           color: 'var(--text-secondary, #a6adc8)',
           fontSize: '1rem',
           fontFamily: 'sans-serif',

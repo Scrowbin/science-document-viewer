@@ -73,7 +73,7 @@
 }
 
 .textInput {
-  background: var(--bg-input, var(--bg-secondary));
+  background: var(--bg-main);
   border: 1px solid var(--border-color);
   border-radius: 6px;
   padding: 8px 12px;
@@ -89,7 +89,7 @@
 }
 
 .selectInput {
-  background: var(--bg-input, var(--bg-secondary));
+  background: var(--bg-main);
   border: 1px solid var(--border-color);
   border-radius: 6px;
   padding: 8px 12px;
@@ -144,7 +144,7 @@
   gap: 8px;
   padding: 12px 16px;
   border-top: 1px solid var(--border-color);
-  background: var(--bg-secondary);
+  background: var(--bg-hover);
   border-radius: 0 0 10px 10px;
 }
 
