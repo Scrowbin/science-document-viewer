@@ -1218,6 +1218,27 @@ class AuthorOrderTests(_SharedFixture):
         self.assertEqual(next(d for d in rows if d["id"] == doc_id)["authors"], names)
 
 
+class CollectionOrderTests(_SharedFixture):
+    """Collections are sorted by name; PostgreSQL moves edited rows when a query has no order."""
+
+    def test_editing_a_collection_does_not_move_it(self):
+        c = self._as(self.owner)
+        ids = {}
+        for name in ("Beta", "alpha", "Gamma"):
+            ids[name] = c.post("/api/v1/collections/", {"name": name}, format="json").data["id"]
+
+        def order(url):
+            rows = c.get(url).data
+            rows = rows["results"] if isinstance(rows, dict) else rows
+            return [r["id"] for r in rows if r["id"] in ids.values()]
+
+        for url in ("/api/v1/collections/tree/", "/api/v1/collections/"):
+            before = order(url)
+            c.patch(f"/api/v1/collections/{before[0]}/", {"color": "#123456"}, format="json")
+            self.assertEqual(order(url), before, url)
+        self.assertEqual(order("/api/v1/collections/tree/"), [ids["alpha"], ids["Beta"], ids["Gamma"]])
+
+
 class MalformedRequestTests(_SharedFixture):
     """Malformed input gets a 4xx answer, never a server error."""
 

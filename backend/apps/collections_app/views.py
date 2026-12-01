@@ -3,6 +3,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from django.db.models import Q, Count
+from django.db.models.functions import Lower
 from .models import Collection, CollectionShare
 from .serializers import CollectionSerializer, CollectionTreeSerializer, CollectionShareSerializer
 
@@ -15,6 +16,10 @@ LIVE_DOCUMENT_COUNT = Count(
     distinct=True,
 )
 
+# Django drops the model's default ordering when a query counts related rows, and PostgreSQL
+# then moves edited collections.
+BY_NAME = (Lower('name'), 'id')
+
 class CollectionViewSet(viewsets.ModelViewSet):
     permission_classes = (permissions.IsAuthenticated,)
     serializer_class = CollectionSerializer
@@ -24,7 +29,7 @@ class CollectionViewSet(viewsets.ModelViewSet):
         # Return collections owned by user or shared with user, annotated with document count
         return Collection.objects.filter(
             Q(owner=user) | Q(shares__shared_with_user=user)
-        ).distinct().annotate(doc_count=LIVE_DOCUMENT_COUNT)
+        ).distinct().annotate(doc_count=LIVE_DOCUMENT_COUNT).order_by(*BY_NAME)
 
     def check_object_permissions(self, request, obj):
         super().check_object_permissions(request, obj)
@@ -46,7 +51,7 @@ class CollectionViewSet(viewsets.ModelViewSet):
         user = request.user
         collections = Collection.objects.filter(
             Q(owner=user) | Q(shares__shared_with_user=user)
-        ).distinct().annotate(doc_count=LIVE_DOCUMENT_COUNT)
+        ).distinct().annotate(doc_count=LIVE_DOCUMENT_COUNT).order_by(*BY_NAME)
 
         nodes = {}
         for c in collections:
