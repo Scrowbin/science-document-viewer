@@ -1,6 +1,9 @@
+import ipaddress
 import logging
 import re
+import socket
 from typing import List, Optional, Tuple
+from urllib.parse import urljoin, urlparse
 
 import requests
 
@@ -14,6 +17,7 @@ _ARXIV_ID_RE = re.compile(
 )
 _USER_AGENT = "ScientificDocumentManager/1.0 (mailto:contact@scidocmanager.org)"
 _MAX_PDF_BYTES = 50 * 1024 * 1024  # 50 MB
+_MAX_REDIRECTS = 5
 
 
 def _extract_arxiv_id(doi: str, url: str) -> Optional[str]:
@@ -98,17 +102,52 @@ def _candidate_pdf_urls(doi: str, url: str, timeout: int = 8) -> List[str]:
     return candidates
 
 
-def _download_valid_pdf(pdf_url: str, timeout: int = 20) -> Optional[bytes]:
-    """Download URL and return raw bytes only if it is a valid %PDF- file within size limits."""
+def _is_public_url(url: str) -> bool:
+    """
+    True for an http(s) URL whose host resolves only to public addresses. Document URLs are typed by
+    users, so the server must not be made to contact itself or its local network. The name is resolved
+    again for the request itself, so this does not stop a DNS server that changes its answer in between.
+    """
     try:
+        parts = urlparse(url)
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            return False
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+        found = socket.getaddrinfo(parts.hostname, port, type=socket.SOCK_STREAM)
+        addresses = [ipaddress.ip_address(info[4][0].split("%")[0]) for info in found]
+    except (OSError, ValueError):  # unknown host or malformed URL (UnicodeError is a ValueError)
+        return False
+    # An IPv4 address can be written as IPv6 (::ffff:127.0.0.1).
+    addresses = [getattr(a, "ipv4_mapped", None) or a for a in addresses]
+    return bool(addresses) and all(a.is_global and not a.is_multicast for a in addresses)
+
+
+def _get_public(url: str, timeout: int) -> Optional[requests.Response]:
+    """GET that checks the address of every redirect before following it. None when one is refused."""
+    for _ in range(_MAX_REDIRECTS + 1):
+        if not _is_public_url(url):
+            logger.warning("Full-text download refused: not a public address (host %r)", url.split("/")[2:3])
+            return None
         resp = requests.get(
-            pdf_url,
+            url,
             headers={"User-Agent": _USER_AGENT, "Accept": "application/pdf,*/*;q=0.8"},
             timeout=timeout,
             stream=True,
-            allow_redirects=True,
+            allow_redirects=False,
         )
-        if resp.status_code != 200:
+        if not resp.is_redirect:
+            return resp
+        url = urljoin(url, resp.headers["location"])
+        resp.close()
+    logger.warning("Full-text download refused: more than %d redirects", _MAX_REDIRECTS)
+    return None
+
+
+def _download_valid_pdf(pdf_url: str, timeout: int = 20) -> Optional[bytes]:
+    """Download a public URL and return raw bytes only if it is a valid %PDF- file within size limits."""
+    try:
+        resp = _get_public(pdf_url, timeout)
+        if resp is None or resp.status_code != 200:
             return None
 
         chunks = []

@@ -1003,6 +1003,83 @@ class PartialUpdateTests(_SharedFixture):
         self.assertIsNone(Document.objects.get(id=created.data["id"]).date)
 
 
+class FullTextDownloadTests(SimpleTestCase):
+    """PDF downloads only contact public addresses, including after redirects (all network calls are fake)."""
+
+    PDF = b"%PDF-1.4\n" + b"x" * 2000
+    HOSTS = {
+        "papers.example": ["93.184.216.34"],
+        "cdn.example": ["2606:2800:220:1:248:1893:25c8:1946"],
+        "internal.example": ["10.0.0.5"],
+        "mixed.example": ["93.184.216.34", "127.0.0.1"],
+    }
+
+    def _download(self, url, pages):
+        """pages: url -> PDF bytes, or a redirect target. Returns (result, urls that were requested)."""
+        import ipaddress
+        import socket
+        from .services import full_text_service as fts
+        requested = []
+
+        def getaddrinfo(host, port, *args, **kwargs):
+            try:
+                addresses = [str(ipaddress.ip_address(host))]
+            except ValueError:
+                if host not in self.HOSTS:
+                    raise socket.gaierror("unknown host")
+                addresses = self.HOSTS[host]
+            return [(socket.AF_INET6 if ":" in a else socket.AF_INET, socket.SOCK_STREAM, 6, "", (a, port or 0))
+                    for a in addresses]
+
+        def get(target, **kwargs):
+            from urllib.parse import urljoin
+            requested.append(target)
+            page = pages.get(target)
+            redirect = isinstance(page, str)
+            if redirect and kwargs.get("allow_redirects", True):
+                return get(urljoin(target, page), **kwargs)  # what requests does by itself
+            resp = MagicMock()
+            resp.is_redirect = redirect
+            resp.status_code = 302 if redirect else (200 if page else 404)
+            resp.headers = {"location": page} if redirect else {}
+            resp.iter_content.return_value = [page] if isinstance(page, bytes) else []
+            return resp
+
+        with patch.object(socket, "getaddrinfo", side_effect=getaddrinfo), \
+                patch.object(fts.requests, "get", side_effect=get):
+            return fts._download_valid_pdf(url), requested
+
+    def test_private_addresses_are_never_contacted(self):
+        for host in ("127.0.0.1:8000", "localhost", "10.0.0.5", "192.168.1.1", "172.16.0.1", "169.254.169.254",
+                     "0.0.0.0", "100.64.0.1", "224.0.0.1", "[::1]", "[fe80::1]", "[fd00::1]", "[::ffff:127.0.0.1]",
+                     "internal.example", "mixed.example", "unknown.example"):
+            url = f"http://{host}/secret.pdf"
+            with self.subTest(url=url):
+                self.assertEqual(self._download(url, {url: self.PDF}), (None, []))
+        for url in ("file:///etc/passwd.pdf", "ftp://papers.example/a.pdf", "http:///a.pdf", "http://[bad/a.pdf"):
+            with self.subTest(url=url):
+                self.assertEqual(self._download(url, {url: self.PDF}), (None, []))
+
+    def test_redirect_to_a_private_address_is_not_followed(self):
+        start = "https://papers.example/a.pdf"
+        for target in ("http://127.0.0.1/x.pdf", "http://internal.example/x.pdf", "//169.254.169.254/x.pdf"):
+            with self.subTest(target=target):
+                pages = {start: target, target: self.PDF, "https:" + target: self.PDF}
+                self.assertEqual(self._download(start, pages), (None, [start]))
+
+    def test_public_redirects_still_work_and_end(self):
+        start = "https://papers.example/a.pdf"
+        content, requested = self._download(start, {
+            start: "/moved", "https://papers.example/moved": "https://cdn.example/final",
+            "https://cdn.example/final": self.PDF,
+        })
+        self.assertEqual(content, self.PDF)
+        self.assertEqual(len(requested), 3)
+        content, requested = self._download(start, {start: start})  # endless loop
+        self.assertIsNone(content)
+        self.assertLessEqual(len(requested), 10)
+
+
 class MalformedRequestTests(_SharedFixture):
     """Malformed input gets a 4xx answer, never a server error."""
 
