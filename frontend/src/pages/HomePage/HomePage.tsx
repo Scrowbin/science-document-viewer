@@ -318,7 +318,7 @@ export function HomePage() {
     if (!isLibraryView) return false;
     showToast(message, 'error');
     return true;
-  });
+  }, (id) => void refreshDocument(id).catch(() => undefined));
   const isMultiSelection = isLibraryView && visibleSelectedIds.length > 1;
   const isTrashView = activeNavId === 'trash';
 

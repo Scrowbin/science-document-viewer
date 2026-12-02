@@ -709,6 +709,11 @@ const PdfViewerInner: React.FC<InnerProps> = ({ doc, annotationsState, onFileAtt
     if (isInsidePopup(e.target)) return;
     if (tool === 'note') {
       if (noteEditor?.text.trim()) return; // never discard a typed note because of a stray click
+      if (readOnlyReason) {
+        // The tool was chosen before the access was lowered to view-only.
+        showNotice(readOnlyReason);
+        return;
+      }
       const point = pagePointFromEvent(e.clientX, e.clientY, e.target);
       if (!point) return;
       setNoteEditor({ mode: 'create', point, text: '' });

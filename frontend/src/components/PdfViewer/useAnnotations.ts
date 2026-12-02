@@ -80,6 +80,8 @@ export function useAnnotations(
   docId: string,
   /** Called for each error; return true when it was shown, so it is not kept in `error`. */
   onError?: (message: string) => boolean,
+  /** Called when the server refuses a change (403): the user's access changed, so reload the document. */
+  onRefused?: (docId: string) => void,
 ) {
   const [byDoc, setByDoc] = useState<Record<string, Annotation[] | undefined>>({});
   const setAnnotations = useCallback(
@@ -101,8 +103,10 @@ export function useAnnotations(
   const mounted = useRef(true);
   // Errors arrive late: use the handler of the view that is open by then.
   const onErrorRef = useRef(onError);
+  const onRefusedRef = useRef(onRefused);
   useEffect(() => {
     onErrorRef.current = onError;
+    onRefusedRef.current = onRefused;
   });
 
   useEffect(() => {
@@ -114,6 +118,7 @@ export function useAnnotations(
 
   const report = useCallback((message: string, err: unknown) => {
     console.warn(message, err);
+    if (axios.isAxiosError(err) && err.response?.status === 403) onRefusedRef.current?.(docId);
     if (!mounted.current || onErrorRef.current?.(message)) return;
     errorSeq.current += 1;
     setError({ id: errorSeq.current, docId, message });
