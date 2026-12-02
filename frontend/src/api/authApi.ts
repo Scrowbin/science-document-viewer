@@ -48,16 +48,14 @@ export const authApi = {
       password: credentials.password,
     });
 
+    // Nothing is stored here: AuthContext saves the session only once the sign-in has fully
+    // succeeded, so a failed "Switch Account" attempt leaves the current session in place.
     const tokens = res.data;
-    localStorage.setItem('scidocs_auth_token', tokens.access);
-    localStorage.setItem('scidocs_refresh_token', tokens.refresh);
-
-    // Fetch user details with the newly acquired token
-    const meRes = await apiClient.get<ProfileResponse>('/auth/me/');
-    const user = mapProfile(meRes.data);
-
-    localStorage.setItem('scidocs_auth_user', JSON.stringify(user));
-    return { user, tokens };
+    const meRes = await axios.get<ProfileResponse>(`${API_BASE_URL}/auth/me/`, {
+      headers: { Authorization: `Bearer ${tokens.access}` },
+      timeout: DEFAULT_TIMEOUT_MS,
+    });
+    return { user: mapProfile(meRes.data), tokens };
   },
 
   /**
@@ -88,13 +86,7 @@ export const authApi = {
     }
 
     const { user: registeredUser, tokens } = res.data;
-    localStorage.setItem('scidocs_auth_token', tokens.access);
-    localStorage.setItem('scidocs_refresh_token', tokens.refresh);
-
-    const user = mapProfile(registeredUser);
-
-    localStorage.setItem('scidocs_auth_user', JSON.stringify(user));
-    return { user, tokens };
+    return { user: mapProfile(registeredUser), tokens };  // stored by AuthContext
   },
 
   /**
@@ -109,8 +101,9 @@ export const authApi = {
    * Blacklists the current refresh token on the backend. Reads the token synchronously, so the caller
    * can clear local storage right away. Sent without the access token, which may already have expired.
    */
-  async logout(): Promise<void> {
-    const refreshToken = localStorage.getItem('scidocs_refresh_token') || sessionStorage.getItem('scidocs_refresh_token');
+  async logout(
+    refreshToken = localStorage.getItem('scidocs_refresh_token') || sessionStorage.getItem('scidocs_refresh_token'),
+  ): Promise<void> {
     if (!refreshToken) return;
     try {
       await axios.post(`${API_BASE_URL}/auth/logout/`, { refresh: refreshToken }, { timeout: DEFAULT_TIMEOUT_MS });

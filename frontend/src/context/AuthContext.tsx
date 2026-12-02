@@ -64,6 +64,21 @@ function persistSession(user: User, access: string, refresh: string, remember: b
   store.setItem(STORAGE_REFRESH_KEY, refresh);
 }
 
+/**
+ * Saves a new session in place of the current one. A signed-in user can sign in or register
+ * another account ("Switch Account"): the replaced refresh token is blacklisted, as on Sign Out.
+ */
+function switchSession(user: User, access: string, refresh: string, remember: boolean): void {
+  const previousRefresh = localStorage.getItem(STORAGE_REFRESH_KEY) || sessionStorage.getItem(STORAGE_REFRESH_KEY);
+  persistSession(user, access, refresh, remember);
+  if (previousRefresh && previousRefresh !== refresh) void authApi.logout(previousRefresh);
+}
+
+/** A failed sign-in or registration shows its error; an existing session stays signed in. */
+function failedAttempt(prev: AuthState, error: string): AuthState {
+  return prev.isAuthenticated && prev.user ? { ...prev, isLoading: false, error } : { ...LOGGED_OUT, error };
+}
+
 /** The saved login (remembered, or of this tab only), or logged out. */
 function readStoredAuth(): AuthState {
   try {
@@ -139,12 +154,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthState((prev) => ({ ...prev, isLoading: true, error: null }));
     try {
       const { user, tokens } = await authApi.login(credentials);
-      persistSession(user, tokens.access, tokens.refresh, !!credentials.rememberMe);
+      switchSession(user, tokens.access, tokens.refresh, !!credentials.rememberMe);
       setAuthState({ user, token: tokens.access, isAuthenticated: true, isLoading: false, error: null });
       return true;
     } catch (err) {
-      clearStoredAuth();
-      setAuthState({ ...LOGGED_OUT, error: apiErrorMessage(err, 'Sign-in failed') });
+      setAuthState((prev) => failedAttempt(prev, apiErrorMessage(err, 'Sign-in failed')));
       return false;
     }
   }, []);
@@ -154,21 +168,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthState((prev) => ({ ...prev, isLoading: true, error: null }));
     try {
       const { user, tokens } = await authApi.register(data);
-      persistSession(user, tokens.access, tokens.refresh, true);
+      switchSession(user, tokens.access, tokens.refresh, true);
       setAuthState({ user, token: tokens.access, isAuthenticated: true, isLoading: false, error: null });
       return true;
     } catch (err) {
-      clearStoredAuth();
       // The username is derived from the Full Name field, so report username errors in those terms.
       // Other problems (such as an email already in use) come first: the name alone is then not the cause.
       const fields = isAxiosError(err) ? (err.response?.data as Record<string, unknown> | undefined) : undefined;
       const nameRejected = !!fields?.username && Object.keys(fields).length === 1;
-      setAuthState({
-        ...LOGGED_OUT,
-        error: nameRejected
-          ? 'This full name is already taken or cannot be used. Please enter a different name.'
-          : apiErrorMessage(err, 'Registration failed'),
-      });
+      const message = nameRejected
+        ? 'This full name is already taken or cannot be used. Please enter a different name.'
+        : apiErrorMessage(err, 'Registration failed');
+      setAuthState((prev) => failedAttempt(prev, message));
       return false;
     }
   }, []);

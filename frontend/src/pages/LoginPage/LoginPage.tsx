@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import styles from './LoginPage.module.css';
@@ -30,12 +30,9 @@ export function LoginPage() {
     navigate(path);
   };
 
-  // Redirect if already authenticated
-  useEffect(() => {
-    if (isAuthenticated) {
-      navigate('/');
-    }
-  }, [isAuthenticated, navigate]);
+  // A signed-in user may open this page on purpose ("Switch Account" in the user menu), so it
+  // shows the active session with a way back instead of redirecting; a successful sign-in
+  // navigates home in handleSubmit.
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

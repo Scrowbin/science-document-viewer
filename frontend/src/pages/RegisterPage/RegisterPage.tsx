@@ -35,12 +35,8 @@ export function RegisterPage() {
     };
   }, [clearError]);
 
-  // Redirect if already authenticated
-  useEffect(() => {
-    if (isAuthenticated) {
-      navigate('/');
-    }
-  }, [isAuthenticated, navigate]);
+  // A signed-in user may open this page on purpose ("Register New Account" in the user menu);
+  // the notice below says registering switches accounts. Success navigates home in handleSubmit.
 
   // Calculate password strength score (0 to 4)
   const passwordStrength = useMemo(() => {

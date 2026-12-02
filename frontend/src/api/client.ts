@@ -21,8 +21,12 @@ export const apiClient = axios.create({
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const token = localStorage.getItem('scidocs_auth_token') || sessionStorage.getItem('scidocs_auth_token');
-    // Only attach real cryptographic JWT tokens, never fake client-side mock strings
-    if (token && !token.startsWith('jwt-') && config.headers) {
+    if (isAuthEndpoint(config.url)) {
+      // Sign-in, registration, refresh and logout need no access token, and an expired one
+      // (e.g. while switching accounts) would make the server refuse the request.
+      if (config.headers) delete config.headers.Authorization;
+    } else if (token && !token.startsWith('jwt-') && config.headers) {
+      // Only attach real cryptographic JWT tokens, never fake client-side mock strings
       config.headers.Authorization = `Bearer ${token}`;
     }
     // If sending FormData, delete Content-Type to allow browser to generate multipart boundary
