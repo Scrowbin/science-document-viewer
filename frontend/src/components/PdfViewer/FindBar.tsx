@@ -50,6 +50,7 @@ export const FindBar: React.FC<FindBarProps> = ({
         placeholder="Find in document"
         onChange={(e) => onQueryChange(e.target.value)}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return; // Enter/Escape belong to the input method (Vietnamese, CJK)
           if (e.key === 'Enter') {
             e.preventDefault();
             if (e.shiftKey) onPrev();

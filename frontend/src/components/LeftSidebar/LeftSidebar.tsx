@@ -367,6 +367,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
+        if (e.nativeEvent.isComposing) return; // Enter/Escape belong to the input method (Vietnamese, CJK)
         if (e.key === 'Enter') {
           e.preventDefault();
           commitRename(current, apply);

@@ -717,7 +717,7 @@ export const MetadataPanel: React.FC<MetadataPanelProps> = ({
                         value={newTagText}
                         onChange={(e) => setNewTagText(e.target.value)}
                         onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
+                          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                             e.preventDefault();
                             handleAddTag();
                           }
@@ -877,7 +877,7 @@ export const MetadataPanel: React.FC<MetadataPanelProps> = ({
                               if (field.key === 'documentGroups') setNewGroupText(e.target.value);
                             }}
                             onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
+                              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                                 e.preventDefault();
                                 if (field.key === 'domains') handleAddDomain();
                                 if (field.key === 'documentGroups') handleAddGroup();
