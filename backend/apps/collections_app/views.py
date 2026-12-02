@@ -4,6 +4,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from django.db.models import Q, Count
 from django.db.models.functions import Lower
+from core.db_utils import save_current_row
 from .models import Collection, CollectionShare
 from .serializers import CollectionSerializer, CollectionTreeSerializer, CollectionShareSerializer
 
@@ -40,6 +41,9 @@ class CollectionViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(owner=self.request.user)
+
+    def perform_update(self, serializer):
+        save_current_row(serializer)
 
     @action(detail=False, methods=['get'], url_path='tree')
     def tree(self, request):

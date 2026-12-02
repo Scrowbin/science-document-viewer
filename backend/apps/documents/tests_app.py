@@ -19,7 +19,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from .apps import _should_run_startup_recovery, recover_stuck_documents
-from .models import Annotation, Document, DocumentShare, RelatedDocument, Tag
+from .models import Annotation, Document, DocumentShare, Note, RelatedDocument, Tag
 from .services import webhook_service
 from .services.pdf_metadata_service import apply_pdf_metadata_to_document, is_raw_title
 
@@ -1387,6 +1387,43 @@ class WantedStateTests(_SharedFixture):
         self.assertIsNone(c.post(url, {"read": False}, format="json").data["last_read"])
         self.assertIsNotNone(c.post(url).data["last_read"])  # no body: switch, as before
         self.assertEqual(c.post(url, {"read": 1}, format="json").status_code, 400)
+
+
+class EditAfterDeleteTests(_SharedFixture):
+    """An edit that reaches the server after a delete (e.g. from another tab) must not bring the
+    item back: Django's save() inserts a missing row again."""
+
+    def _edit_while_deleted(self, viewset, model, obj, url, body):
+        original = viewset.perform_update
+
+        def perform_update(view, serializer):
+            model.objects.filter(pk=obj.pk).delete()
+            return original(view, serializer)
+
+        client = self._as(self.owner)
+        client.raise_request_exception = False
+        with patch.object(viewset, "perform_update", perform_update):
+            resp = client.patch(url, body, format="json")
+        self.assertEqual(resp.status_code, 404)
+        self.assertFalse(model.objects.filter(pk=obj.pk).exists())
+
+    def test_annotation(self):
+        from .views import AnnotationViewSet
+        anno = Annotation.objects.create(document=self.doc, user=self.owner, page_number=1, type="note",
+                                         rects=[], comment="old")
+        self._edit_while_deleted(AnnotationViewSet, Annotation, anno, f"/api/v1/annotations/{anno.id}/",
+                                 {"comment": "new"})
+
+    def test_note(self):
+        from .views import NoteViewSet
+        note = Note.objects.create(user=self.owner, document=self.doc, title="Old")
+        self._edit_while_deleted(NoteViewSet, Note, note, f"/api/v1/notes/{note.id}/", {"title": "New"})
+
+    def test_collection(self):
+        from ..collections_app.views import CollectionViewSet
+        col = self.Collection.objects.create(owner=self.owner, name="Old")
+        self._edit_while_deleted(CollectionViewSet, self.Collection, col, f"/api/v1/collections/{col.id}/",
+                                 {"name": "New"})
 
 
 class MalformedRequestTests(_SharedFixture):

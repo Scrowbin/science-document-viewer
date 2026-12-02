@@ -62,6 +62,7 @@ from .services.rag_service import (
     evict_rag_instance,
 )
 
+from core.db_utils import save_current_row
 from core.request_utils import reject_null_characters, request_object
 
 logger = logging.getLogger(__name__)
@@ -1210,7 +1211,7 @@ class AnnotationViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("Only the author can edit this annotation.")
         if not has_document_permission(self.request.user, anno.document, "COMMENT"):
             raise PermissionDenied("Editing annotations requires COMMENT permission on the document.")
-        serializer.save()
+        save_current_row(serializer)
 
     def perform_destroy(self, instance):
         user_id = self.request.user.id
@@ -1241,7 +1242,7 @@ class NoteViewSet(viewsets.ModelViewSet):
 
     def perform_update(self, serializer):
         self._check_document_access(serializer)
-        serializer.save()
+        save_current_row(serializer)
 
 
 class TagViewSet(viewsets.ReadOnlyModelViewSet):
