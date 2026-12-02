@@ -670,16 +670,23 @@ export function HomePage() {
   }, [documents, handleDeleteTag, selectedTag]);
 
   const handleEmptyTrash = useCallback(async () => {
-    const ids = documents.filter((d) => d.inTrash).map((d) => d.id);
-    if (ids.length === 0) return;
+    // The Trash also lists shared papers their owners trashed; only the owner may delete those.
+    const trashed = documents.filter((d) => d.inTrash);
+    const ids = trashed.filter((d) => getAccess(d).isOwner).map((d) => d.id);
+    if (ids.length === 0) {
+      if (trashed.length > 0) showToast('The Trash only holds papers shared with you; only their owners can delete them', 'error');
+      return;
+    }
+    const others = trashed.length - ids.length;
     const ok = window.confirm(
-      `Permanently delete all ${ids.length} document${ids.length === 1 ? '' : 's'} in the Trash? This removes their PDFs and AI indexes and cannot be undone.`
+      `Permanently delete ${others > 0 ? 'your' : 'all'} ${ids.length} document${ids.length === 1 ? '' : 's'} in the Trash? This removes their PDFs and AI indexes and cannot be undone.` +
+        (others > 0 ? `\n\n${others} shared with you stay${others === 1 ? 's' : ''}: only the owner can delete ${others === 1 ? 'it' : 'them'}.` : '')
     );
     if (!ok) return;
     closeTabsForDocuments(ids);
     clearSelection();
     await handleBulkAction('delete', ids);
-  }, [documents, closeTabsForDocuments, clearSelection, handleBulkAction]);
+  }, [documents, getAccess, showToast, closeTabsForDocuments, clearSelection, handleBulkAction]);
 
   const handleAddToCollection = useCallback(
     (docId: string, colId: string | null, colName: string | null) => {
