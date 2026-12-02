@@ -269,6 +269,12 @@ export function useAnnotations(
         })
         .catch((err) => {
           const saved = savedVersion();
+          if (axios.isAxiosError(err) && err.response?.status === 404) {
+            // Deleted elsewhere (another tab or device): putting it back would show a ghost.
+            setAnnotations((prev) => prev.filter((a) => a.id !== id));
+            report(`This ${saved ? kindLabel(saved) : 'annotation'} was deleted elsewhere, so it was removed.`, err);
+            return;
+          }
           if (saved) {
             lastSaved.current.set(id, saved);
             const keys = Object.keys(normalized) as Array<keyof AnnotationPatch>;
