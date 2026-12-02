@@ -43,14 +43,21 @@ export function dateInputValue(value: string | null | undefined): string {
   return match ? match[1] : trimmed;
 }
 
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
 /** Accepts '' (no date), YYYY, YYYY-MM, YYYY-MM-DD, optionally followed by an ISO time. */
 export function isValidDateInput(value: string | null | undefined): boolean {
   const trimmed = (value ?? '').trim();
   if (!trimmed) return true;
   if (!DATE_INPUT.test(trimmed)) return false;
-  const [, month, day] = trimmed.slice(0, 10).split('-').map(Number);
+  const [year, month, day] = trimmed.slice(0, 10).split('-').map(Number);
+  if (year < 1) return false; // the server has no year 0
   if (month !== undefined && (month < 1 || month > 12)) return false;
-  if (day !== undefined && (day < 1 || day > 31)) return false;
+  // A real calendar day: no 31 February, and 29 February only in leap years.
+  const daysInMonth = month === undefined ? 31 : new Date(Date.UTC(2000, month, 0)).getUTCDate() - (month === 2 && !isLeapYear(year) ? 1 : 0);
+  if (day !== undefined && (day < 1 || day > daysInMonth)) return false;
   return true;
 }
 
@@ -65,7 +72,7 @@ export function normalizeDateForApi(value: string | null | undefined): string | 
   return trimmed;
 }
 
-export const DATE_FORMAT_HINT = 'Use YYYY, YYYY-MM or YYYY-MM-DD';
+export const DATE_FORMAT_HINT = 'Use a real date as YYYY, YYYY-MM or YYYY-MM-DD';
 
 const ARXIV_DOI_RE = /arxiv\.(\d{4}\.\d{4,5}(?:v\d+)?)/i;
 
