@@ -1294,6 +1294,19 @@ class FindFullTextRaceTests(_SharedFixture):
         self.assertEqual(self.paper.file_size, len(PDF_BYTES))
         self.trigger.assert_called_once()
 
+    def test_password_protected_download_is_not_attached(self):
+        import pymupdf
+        pdf = pymupdf.open()
+        pdf.new_page()
+        locked = pdf.tobytes(encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="pw", owner_pw="own")
+        pdf.close()
+        with patch("apps.documents.views.find_and_download_full_text", return_value=("found.pdf", locked)):
+            resp = self._as(self.owner).post(f"/api/v1/documents/{self.paper.id}/find-full-text/")
+        self.assertEqual(resp.status_code, 404)
+        self.assertIn("password protected", resp.data["detail"])
+        self.assertEqual(self._stored(), [])
+        self.trigger.assert_not_called()
+
     def test_paper_deleted_during_the_download(self):
         resp = self._find(self.owner, lambda: Document.objects.filter(id=self.paper.id).delete())
         self.assertEqual(resp.status_code, 404)
@@ -1622,6 +1635,43 @@ class MetadataEndpointTests(_MediaTestCase):
         resp = self.client.post("/api/v1/metadata/extract-pdf/", {"file": upload}, format="multipart")
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("damaged", resp.data["detail"])
+
+    def test_password_protected_pdf_is_refused_with_a_clear_message(self):
+        import pymupdf
+
+        def pdf_bytes(**encryption):
+            pdf = pymupdf.open()
+            pdf.new_page().insert_text((72, 72), "Hello")
+            data = pdf.tobytes(**encryption)
+            pdf.close()
+            return data
+
+        locked = pdf_bytes(encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="pw", owner_pw="own")
+        resp = self.client.post("/api/v1/metadata/extract-pdf/",
+                                {"file": SimpleUploadedFile("locked.pdf", locked, content_type="application/pdf")},
+                                format="multipart")
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("password protected", resp.data["detail"])
+
+        resp = self.client.post("/api/v1/documents/",
+                                {"title": "Locked", "file": SimpleUploadedFile("locked.pdf", locked, content_type="application/pdf")},
+                                format="multipart")
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("password protected", str(resp.data["file"]))
+        self.assertFalse(Document.objects.filter(title="Locked").exists())
+
+        # Only an owner password (printing/copying limits): opens without a password, accepted.
+        restricted = pdf_bytes(encryption=pymupdf.PDF_ENCRYPT_AES_256, owner_pw="own", user_pw="",
+                               permissions=pymupdf.PDF_PERM_ACCESSIBILITY)
+        with patch("apps.documents.views.extract_metadata_from_pdf", return_value={"title": "T", "authors": []}):
+            resp = self.client.post("/api/v1/metadata/extract-pdf/",
+                                    {"file": SimpleUploadedFile("r.pdf", restricted, content_type="application/pdf")},
+                                    format="multipart")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        resp = self.client.post("/api/v1/documents/",
+                                {"title": "Restricted", "file": SimpleUploadedFile("r.pdf", restricted, content_type="application/pdf")},
+                                format="multipart")
+        self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
 
     def test_extract_size_cap_and_first_pages_only(self):
         import pymupdf

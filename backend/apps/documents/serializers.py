@@ -3,6 +3,7 @@ from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.http import Http404
 from django.urls import reverse
+from .pdf_checks import PASSWORD_PROTECTED_MESSAGE, pdf_problem
 from .models import (
     Author, Tag, Domain, Document, DocumentAuthor,
     Annotation, Note, DocumentShare, RelatedDocument
@@ -285,6 +286,14 @@ class DocumentCreateUpdateSerializer(serializers.ModelSerializer):
 
         if not chunk.startswith(b'%PDF-') and b'%PDF-' not in chunk[:1024]:
             raise serializers.ValidationError("Invalid file content: uploaded file is not a valid PDF document.")
+
+        # 4. A PDF that needs a password cannot be shown, read or indexed.
+        if hasattr(value, 'seek'):
+            value.seek(0)
+            data = value.read()
+            value.seek(pos)
+            if pdf_problem(data=data) == PASSWORD_PROTECTED_MESSAGE:
+                raise serializers.ValidationError(PASSWORD_PROTECTED_MESSAGE)
 
         return value
 

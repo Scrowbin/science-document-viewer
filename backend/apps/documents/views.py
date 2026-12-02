@@ -38,6 +38,7 @@ from .serializers import (
     NoteSerializer,
     DocumentShareSerializer,
 )
+from .pdf_checks import PASSWORD_PROTECTED_MESSAGE, pdf_problem
 from .permissions import (
     IsOwnerOrCollaborator,
     can_file_into_collection,
@@ -575,6 +576,11 @@ class DocumentViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_404_NOT_FOUND,
             )
         filename, content = result
+        if pdf_problem(data=content) == PASSWORD_PROTECTED_MESSAGE:
+            return Response(
+                {"code": "not_found", "detail": "The open-access PDF that was found is password protected, so it was not attached."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
         # The download can take a while: check again that the paper still exists, that the user
         # may still edit it and that nobody attached a PDF meanwhile.
         with transaction.atomic():
@@ -1060,17 +1066,6 @@ def _first_pages_copy(src_path, max_pages):
         return None
 
 
-def _is_readable_pdf(path):
-    """True when the file opens as a PDF with at least one page (a %PDF- header alone is not enough)."""
-    try:
-        import pymupdf
-        with pymupdf.open(path) as pdf:
-            return pdf.page_count > 0
-    except Exception as e:
-        logger.warning("[PDF-EXTRACT] File could not be opened as a PDF: %s", e)
-        return False
-
-
 class PdfMetadataExtractView(views.APIView):
     """
     Extracts metadata from an uploaded PDF without saving to the database.
@@ -1125,14 +1120,15 @@ class PdfMetadataExtractView(views.APIView):
                 tmp.write(c)
             tmp_path = tmp.name
 
-        if not _is_readable_pdf(tmp_path):
-            logger.warning("[PDF-EXTRACT] [ERROR] File has a PDF header but cannot be opened.")
+        problem = pdf_problem(path=tmp_path)
+        if problem:
+            logger.warning("[PDF-EXTRACT] [ERROR] File has a PDF header but cannot be used: %s", problem)
             try:
                 os.remove(tmp_path)
             except OSError as e:
                 logger.warning("[PDF-EXTRACT] Could not remove temp file: %s", e)
             return Response(
-                {"detail": "This PDF is damaged or cannot be read."},
+                {"detail": problem},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
