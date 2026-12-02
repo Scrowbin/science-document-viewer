@@ -47,7 +47,10 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ x, y, header, entries,
   }, [x, y]);
 
   useEffect(() => {
-    ref.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
+    // With every item disabled, the menu itself takes focus, so Escape still reaches it.
+    const first = ref.current?.querySelector<HTMLElement>('button:not(:disabled)');
+    if (first) first.focus();
+    else ref.current?.focus({ preventScroll: true });
     const onDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) onClose();
     };
@@ -105,6 +108,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ x, y, header, entries,
       style={{ left: pos.left, top: pos.top }}
       role="menu"
       aria-label={header}
+      tabIndex={-1}
       onKeyDown={onKeyDown}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}

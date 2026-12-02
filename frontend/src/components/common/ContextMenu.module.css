@@ -110,3 +110,8 @@
 .swatchActive {
   border-color: var(--text-primary);
 }
+
+/* Focused only when every item is disabled (so Escape works); the box needs no ring. */
+.menu:focus {
+  outline: none;
+}
