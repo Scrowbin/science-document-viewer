@@ -7,6 +7,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { useDocuments, describeApiError } from '../../hooks/useDocuments';
 import { useDoiModal } from '../../hooks/useDoiModal';
 import { useCollections } from '../../hooks/useCollections';
+import { useDocumentAccess } from '../../hooks/useDocumentAccess';
 import { useRagStatusPolling } from '../../hooks/useRagStatusPolling';
 import { useDocumentSelection } from '../../hooks/useDocumentSelection';
 import { sortDocuments, filterDocuments } from '../../utils/documentFilters';
@@ -537,10 +538,17 @@ export function HomePage() {
   }, [visibleSelectedIds, visibleSelectedDocs, handleBulkAction, showToast, closeTabsForDocuments, clearSelection]);
 
   /** Delete/Backspace: one document keeps the single-item rules; several ask first. */
+  const getAccess = useDocumentAccess();
   const handleDeleteSelectedDocument = useCallback(() => {
     if (visibleSelectedIds.length === 0) return;
     if (visibleSelectedIds.length === 1) {
-      if (visibleSoleDoc) void requestDeleteDocument(visibleSoleDoc);
+      if (!visibleSoleDoc) return;
+      // As in the row menu: only the owner may trash or delete it (and its tab stays open).
+      if (!getAccess(visibleSoleDoc).isOwner) {
+        showToast('Only the owner can move this document to Trash', 'error');
+        return;
+      }
+      void requestDeleteDocument(visibleSoleDoc);
       return;
     }
     if (isTrashView) {
@@ -549,7 +557,7 @@ export function HomePage() {
     }
     const count = visibleSelectedIds.length;
     if (window.confirm(`Move ${count} documents to Trash?`)) bulkActionHandlers.onTrash();
-  }, [visibleSelectedIds, visibleSoleDoc, isTrashView, requestDeleteDocument, bulkActionHandlers]);
+  }, [visibleSelectedIds, visibleSoleDoc, getAccess, showToast, isTrashView, requestDeleteDocument, bulkActionHandlers]);
 
   const handleAddFromOption = useCallback((type: 'DOI' | 'Upload PDF') => {
     if (type === 'Upload PDF') { fileInputRef.current?.click(); return; }
