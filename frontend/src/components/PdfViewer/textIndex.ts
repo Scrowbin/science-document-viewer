@@ -93,13 +93,14 @@ function normalizeCodePoint(ch: string): string {
   if (ch === '­') return '';
   const folded = PUNCT_FOLD[ch];
   if (folded) return folded;
-  // NFKC expands ligatures (U+FB01 'ﬁ' -> 'fi') and compatibility forms.
-  return ch.normalize('NFKC').toLowerCase();
+  // NFKD expands ligatures (U+FB01 'ﬁ' -> 'fi') and compatibility forms; accents are dropped, so a
+  // query typed with or without them matches, and so does page text whose accents are separate marks.
+  return ch.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd').toLowerCase();
 }
 
 /**
  * Builds the normalised text of a page and its char map in one pass, so indices never drift:
- * NFKC, lowercase, ligature folding, soft hyphens removed, "word-\nword" joined, whitespace
+ * NFKD without accents, lowercase, ligature folding, soft hyphens removed, "word-\nword" joined, whitespace
  * collapsed to single spaces.
  */
 export function buildPageTextIndex(runs: TextRun[]): PageTextIndex {
