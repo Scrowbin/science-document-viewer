@@ -688,6 +688,15 @@ export function HomePage() {
     [handleSetDocumentCollection]
   );
 
+  /** One dropped document the user does not own: say so instead of a refused request.
+   *  (Several go through the bulk action, which reports the ones the server refuses.) */
+  const refuseMoveOfOthers = useCallback((ids: string[]) => {
+    const doc = ids.length === 1 ? documents.find((d) => d.id === ids[0]) : undefined;
+    if (!doc || getAccess(doc).isOwner) return false;
+    showToast('Only the owner can move this document to another collection', 'error');
+    return true;
+  }, [documents, getAccess, showToast]);
+
   const handleDropDocsOnCollection = useCallback(
     (docIds: string[], colId: string, colName: string) => {
       if (!canAddToCollection(findCollection(collections, colId))) {
@@ -700,10 +709,11 @@ export function HomePage() {
         showToast(docIds.length === 1 ? `Already in "${colName}"` : `All ${docIds.length} documents are already in "${colName}"`);
         return;
       }
+      if (refuseMoveOfOthers(moving)) return;
       if (moving.length === 1) void handleSetDocumentCollection(moving[0], colId, colName);
       else void handleBulkAction('move', moving, { collectionId: colId, collectionName: colName });
     },
-    [collections, documents, handleSetDocumentCollection, handleBulkAction, showToast]
+    [collections, documents, refuseMoveOfOthers, handleSetDocumentCollection, handleBulkAction, showToast]
   );
 
   /** Dropped on "Unfiled Items": take the documents out of their collection. */
@@ -714,10 +724,11 @@ export function HomePage() {
         showToast(docIds.length === 1 ? 'This document is not in a collection' : 'None of these documents is in a collection');
         return;
       }
+      if (refuseMoveOfOthers(filed)) return;
       if (filed.length === 1) void handleSetDocumentCollection(filed[0], null, null);
       else void handleBulkAction('remove_from_collection', filed);
     },
-    [documents, handleSetDocumentCollection, handleBulkAction, showToast]
+    [documents, refuseMoveOfOthers, handleSetDocumentCollection, handleBulkAction, showToast]
   );
 
   const handleAddTagPrompt = useCallback(
