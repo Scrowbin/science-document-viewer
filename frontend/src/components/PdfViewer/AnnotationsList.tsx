@@ -9,12 +9,14 @@ export interface AnnotationsListProps {
   activeId: AnnotationId | null;
   onSelect: (anno: Annotation) => void;
   onDelete: (anno: Annotation) => void;
+  /** Whether the user may delete this annotation (its author or the document owner). */
+  canDelete: (anno: Annotation) => boolean;
 }
 
 const byPosition = (a: Annotation, b: Annotation) =>
   a.page_number - b.page_number || (a.rects[0]?.y1 ?? 0) - (b.rects[0]?.y1 ?? 0) || (a.rects[0]?.x1 ?? 0) - (b.rects[0]?.x1 ?? 0);
 
-export const AnnotationsList: React.FC<AnnotationsListProps> = ({ annotations, activeId, onSelect, onDelete }) => {
+export const AnnotationsList: React.FC<AnnotationsListProps> = ({ annotations, activeId, onSelect, onDelete, canDelete }) => {
   if (annotations.length === 0) {
     return (
       <div className={styles.emptyAnnotations}>
@@ -40,7 +42,7 @@ export const AnnotationsList: React.FC<AnnotationsListProps> = ({ annotations, a
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
                 onSelect(anno);
-              } else if (e.key === 'Delete') {
+              } else if (e.key === 'Delete' && canDelete(anno)) {
                 e.preventDefault();
                 e.stopPropagation();
                 onDelete(anno);
@@ -55,7 +57,7 @@ export const AnnotationsList: React.FC<AnnotationsListProps> = ({ annotations, a
                 </span>
               </span>
               <div className={styles.pdfNoteActions}>
-                <button
+                {canDelete(anno) && <button
                   type="button"
                   className={styles.deleteBtn}
                   onClick={(e) => {
@@ -66,7 +68,7 @@ export const AnnotationsList: React.FC<AnnotationsListProps> = ({ annotations, a
                   aria-label="Delete annotation"
                 >
                   <FaTrash />
-                </button>
+                </button>}
               </div>
             </div>
             {anno.selected_text && (

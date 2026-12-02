@@ -60,6 +60,10 @@ export interface ViewerContextMenuProps {
   menu: ContextMenuState;
   hasClipboard: boolean;
   hasHighlights: boolean;
+  /** The right-clicked annotation may be edited or recolored (only by its author). */
+  canChangeTarget: boolean;
+  /** ...and deleted or cut (by its author or the document owner). */
+  canRemoveTarget: boolean;
   onClose: () => void;
   onEditNote: (anno: Annotation) => void;
   onCopyAnnotation: (anno: Annotation) => void;
@@ -79,6 +83,8 @@ export const ViewerContextMenu: React.FC<ViewerContextMenuProps> = ({
   menu,
   hasClipboard,
   hasHighlights,
+  canChangeTarget,
+  canRemoveTarget,
   onClose,
   onEditNote,
   onCopyAnnotation,
@@ -110,11 +116,11 @@ export const ViewerContextMenu: React.FC<ViewerContextMenuProps> = ({
     >
       {target ? (
         <>
-          {target.type === 'note' && <MenuItem icon={<FaPen />} label="Edit Note" onSelect={run(() => onEditNote(target))} />}
+          {target.type === 'note' && canChangeTarget && <MenuItem icon={<FaPen />} label="Edit Note" onSelect={run(() => onEditNote(target))} />}
           <MenuItem icon={<FaCopy />} label="Copy" shortcut="Ctrl+C" onSelect={run(() => onCopyAnnotation(target))} />
-          <MenuItem icon={<FaScissors />} label="Cut" shortcut="Ctrl+X" onSelect={run(() => onCutAnnotation(target))} />
-          <div className={styles.contextMenuDivider} />
-          <div className={styles.contextMenuColors}>
+          {canRemoveTarget && <MenuItem icon={<FaScissors />} label="Cut" shortcut="Ctrl+X" onSelect={run(() => onCutAnnotation(target))} />}
+          {canChangeTarget && <div className={styles.contextMenuDivider} />}
+          {canChangeTarget && <div className={styles.contextMenuColors}>
             {HIGHLIGHT_COLORS.map((hc) => (
               <button
                 key={hc.color}
@@ -126,9 +132,9 @@ export const ViewerContextMenu: React.FC<ViewerContextMenuProps> = ({
                 aria-label={`Change color to ${hc.name}`}
               />
             ))}
-          </div>
-          <div className={styles.contextMenuDivider} />
-          <MenuItem icon={<FaTrash />} label="Delete" shortcut="Del" danger onSelect={run(() => onDelete(target))} />
+          </div>}
+          {canRemoveTarget && <div className={styles.contextMenuDivider} />}
+          {canRemoveTarget && <MenuItem icon={<FaTrash />} label="Delete" shortcut="Del" danger onSelect={run(() => onDelete(target))} />}
           {target.type === 'highlight' && (
             <MenuItem icon={<FaEraser />} label="Clear All Highlights" danger onSelect={run(onClearHighlights)} />
           )}

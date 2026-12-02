@@ -24,6 +24,7 @@ import { AnnotationsList } from '../PdfViewer/AnnotationsList';
 import type { AnnotationsState } from '../PdfViewer/useAnnotations';
 import { FloatingTagTooltip } from '../common/FloatingTagTooltip';
 import { useDocumentAccess } from '../../hooks/useDocumentAccess';
+import { useAnnotationAccess } from '../../hooks/useAnnotationAccess';
 import { useTagTooltip } from '../../hooks/useTagTooltip';
 import { flattenAddableCollections } from '../../utils/collections';
 import { DATE_FORMAT_HINT, dateInputValue, formatDateTime, isValidDateInput } from '../../utils/format';
@@ -126,6 +127,7 @@ export const MetadataPanel: React.FC<MetadataPanelProps> = ({
   const [tabOrder, setTabOrder] = useState<PanelTabKey[]>(readTabOrder);
   const [draggedTab, setDraggedTab] = useState<PanelTabKey | null>(null);
   const { annotations, remove: deleteAnnotation } = annotationsState;
+  const { canRemove: canDeleteAnnotation } = useAnnotationAccess(document);
   const [syncedFrom, setSyncedFrom] = useState<{ doc: Document | null; editing: boolean }>({
     doc: document,
     editing: isEditing,
@@ -628,7 +630,8 @@ export const MetadataPanel: React.FC<MetadataPanelProps> = ({
             annotations={annotations}
             activeId={null}
             onSelect={(anno) => onJumpToPage?.(document, anno.page_number)}
-            onDelete={(anno) => anno.id !== undefined && deleteAnnotation(anno.id)}
+            onDelete={(anno) => anno.id !== undefined && canDeleteAnnotation(anno) && deleteAnnotation(anno.id)}
+            canDelete={canDeleteAnnotation}
           />
         </div>
       ) : (

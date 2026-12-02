@@ -9,6 +9,7 @@ import {
 import { documentsApi } from '../../api/documentsApi';
 import { describeApiError } from '../../hooks/useDocuments';
 import { useDocumentAccess } from '../../hooks/useDocumentAccess';
+import { useAnnotationAccess } from '../../hooks/useAnnotationAccess';
 import { resolveFileUrl } from './pdfAssets';
 import { usePdfDocument, type PdfSource } from './usePdfDocument';
 import { useZoom, type ZoomMode } from './useZoom';
@@ -464,20 +465,27 @@ const PdfViewerInner: React.FC<InnerProps> = ({ doc, annotationsState, onFileAtt
     if (text && navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {});
   }, []);
 
+  // Only the author may change a highlight or note; its author or the document owner may delete it.
+  const { canChange, canRemove } = useAnnotationAccess(doc);
   const deleteAnnotation = useCallback(
     (id: AnnotationId) => {
+      const anno = annotations.find((a) => a.id === id);
+      if (anno && !canRemove(anno)) {
+        showNotice('Only its author or the document owner can delete this.');
+        return;
+      }
       remove(id);
       setActiveAnnotationId((prev) => (prev === id ? null : prev));
     },
-    [remove],
+    [annotations, canRemove, remove, showNotice],
   );
 
   const cutAnnotation = useCallback(
     (anno: Annotation) => {
       copyAnnotation(anno);
-      if (anno.id !== undefined) deleteAnnotation(anno.id);
+      if (anno.id !== undefined && canRemove(anno)) deleteAnnotation(anno.id);
     },
-    [copyAnnotation, deleteAnnotation],
+    [copyAnnotation, canRemove, deleteAnnotation],
   );
 
   const pasteNoteAt = useCallback(
@@ -489,11 +497,16 @@ const PdfViewerInner: React.FC<InnerProps> = ({ doc, annotationsState, onFileAtt
   );
 
   const clearAllHighlights = useCallback(() => {
-    const ids = annotations.filter((a) => a.type === 'highlight' && a.id !== undefined).map((a) => a.id as AnnotationId);
-    if (ids.length === 0) return;
-    if (!window.confirm(`Are you sure you want to clear all ${ids.length} highlight${ids.length > 1 ? 's' : ''} from this document?`)) return;
+    const highlights = annotations.filter((a) => a.type === 'highlight' && a.id !== undefined);
+    const ids = highlights.filter(canRemove).map((a) => a.id as AnnotationId);
+    if (ids.length === 0) {
+      if (highlights.length > 0) showNotice('These highlights were made by others; only their authors or the owner can delete them.');
+      return;
+    }
+    const which = ids.length < highlights.length ? 'your' : 'all';
+    if (!window.confirm(`Are you sure you want to clear ${which} ${ids.length} highlight${ids.length > 1 ? 's' : ''} from this document?`)) return;
     removeMany(ids);
-  }, [annotations, removeMany]);
+  }, [annotations, canRemove, removeMany, showNotice]);
 
   /** A point in the visible part of the current page (used for keyboard paste). */
   const visiblePointOnCurrentPage = (): PagePoint | null => {
@@ -743,7 +756,7 @@ const PdfViewerInner: React.FC<InnerProps> = ({ doc, annotationsState, onFileAtt
 
   // ─── Sticky note drag: refs + direct DOM updates, one commit on mouseup ───
   const handlePinMouseDown = (anno: Annotation, e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || anno.id === undefined || !ready) return;
+    if (e.button !== 0 || anno.id === undefined || !ready || !canChange(anno)) return;
     e.stopPropagation();
     e.preventDefault();
     const pinEl = e.currentTarget;
@@ -1163,7 +1176,7 @@ const PdfViewerInner: React.FC<InnerProps> = ({ doc, annotationsState, onFileAtt
                 key={anno.id}
                 className={`${styles.stickyPin} ${draggingNoteId === anno.id ? styles.stickyPinDragging : ''} ${isActive ? styles.stickyPinActive : ''}`}
                 style={{ left: `${r.x1 * scale}px`, top: `${r.y1 * scale}px`, backgroundColor: safeCssColor(anno.color, DEFAULT_NOTE_COLOR) }}
-                title={anno.comment ? `${anno.comment} (drag to move, double-click to edit)` : 'Sticky Note'}
+                title={anno.comment ? (canChange(anno) ? `${anno.comment} (drag to move, double-click to edit)` : anno.comment) : 'Sticky Note'}
                 data-viewer-popup=""
                 onMouseDown={(e) => handlePinMouseDown(anno, e)}
                 onClick={(e) => {
@@ -1172,7 +1185,7 @@ const PdfViewerInner: React.FC<InnerProps> = ({ doc, annotationsState, onFileAtt
                 }}
                 onDoubleClick={(e) => {
                   e.stopPropagation();
-                  if (anno.id === undefined) return;
+                  if (anno.id === undefined || !canChange(anno)) return;
                   setNoteEditor({ mode: 'edit', id: anno.id, point: { pageIndex, x: r.x1, y: r.y1 }, text: anno.comment || '' });
                 }}
                 onContextMenu={(e) => openAnnotationMenu(anno, e)}
@@ -1519,6 +1532,8 @@ const PdfViewerInner: React.FC<InnerProps> = ({ doc, annotationsState, onFileAtt
           menu={contextMenu}
           hasClipboard={!!clipboardNote}
           hasHighlights={hasHighlights}
+          canChangeTarget={!!contextMenu.target && canChange(contextMenu.target)}
+          canRemoveTarget={!!contextMenu.target && canRemove(contextMenu.target)}
           onClose={closeMenus}
           onEditNote={(anno) => {
             const r = anno.rects[0];
