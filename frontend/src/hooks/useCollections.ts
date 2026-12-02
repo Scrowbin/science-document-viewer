@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import axios from 'axios';
 import type { Collection } from '../types';
 import { collectionsApi, type CollectionNode } from '../api/collectionsApi';
 import { describeApiError } from './useDocuments';
@@ -24,7 +25,8 @@ export interface UseCollectionsReturn {
   createCollection: (data: { name: string; color?: string; parentId?: string | null }) => Promise<Collection>;
   /** Rename and/or recolor; resolves after the tree is refetched. Throws on failure. */
   updateCollection: (id: string, data: { name?: string; color?: string }) => Promise<void>;
-  /** Server side: subcollections move to the top level, documents become unfiled. Throws on failure. */
+  /** Server side: subcollections move to the top level, documents become unfiled. Throws on failure
+   *  (a collection that is already gone counts as deleted). */
   deleteCollection: (id: string) => Promise<void>;
 }
 
@@ -75,14 +77,25 @@ export function useCollections(): UseCollectionsReturn {
     return mapNodeToCollection(node);
   }, [refetch]);
 
+  // After any change, successful or not, the tree is loaded again: a failure can mean the collection
+  // was deleted or unshared elsewhere, and it must not stay in the sidebar.
   const updateCollection = useCallback(async (id: string, data: { name?: string; color?: string }) => {
-    await collectionsApi.updateCollection(id, data);
-    refetch();
+    try {
+      await collectionsApi.updateCollection(id, data);
+    } finally {
+      refetch();
+    }
   }, [refetch]);
 
   const deleteCollection = useCallback(async (id: string) => {
-    await collectionsApi.deleteCollection(id);
-    refetch();
+    try {
+      await collectionsApi.deleteCollection(id);
+    } catch (err) {
+      // Already deleted elsewhere: what the user asked for is done.
+      if (!(axios.isAxiosError(err) && err.response?.status === 404)) throw err;
+    } finally {
+      refetch();
+    }
   }, [refetch]);
 
   return { collections, isLoading, error, refetch, createCollection, updateCollection, deleteCollection };
