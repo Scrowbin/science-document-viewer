@@ -415,7 +415,7 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
         await inOrder([docId], () => documentsApi.deleteDocument(docId));
         showToast('Document permanently deleted');
       } else {
-        await inOrder([docId], () => documentsApi.toggleTrash(docId));
+        await inOrder([docId], () => documentsApi.setTrash(docId, true));
         showToast('Moved document to Trash');
       }
     } catch (err) {
@@ -438,7 +438,7 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
   const handleRestoreDocument = useCallback(async (docId: string) => {
     setDocuments((prev) => prev.map((d) => (d.id === docId ? { ...d, inTrash: false } : d)));
     try {
-      await inOrder([docId], () => documentsApi.toggleTrash(docId));
+      await inOrder([docId], () => documentsApi.setTrash(docId, false));
       showToast('Restored document to library');
     } catch (err) {
       console.warn('Restore failed, rolling back:', err);
@@ -483,7 +483,7 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
     const optimistic = wasRead ? '' : new Date().toISOString();
     setDocuments((prev) => prev.map((d) => (d.id === doc.id ? { ...d, lastRead: optimistic } : d)));
     try {
-      const res = await inOrder([doc.id], () => documentsApi.toggleRead(doc.id));
+      const res = await inOrder([doc.id], () => documentsApi.setRead(doc.id, !wasRead));
       setDocuments((prev) => prev.map((d) => (d.id === doc.id ? { ...d, lastRead: res.last_read ?? '' } : d)));
       showToast(wasRead ? 'Marked as unread' : 'Marked as read');
     } catch (err) {

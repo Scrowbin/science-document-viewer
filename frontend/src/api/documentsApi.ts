@@ -231,18 +231,19 @@ export const documentsApi = {
   },
 
   /**
-   * Toggle trash status.
+   * Move to Trash (true) or restore (false). The wanted state is sent, not a switch, so a tab
+   * that has not seen a change made elsewhere cannot do the opposite.
    */
-  async toggleTrash(id: string | number): Promise<{ id: number; in_trash: boolean }> {
-    const res = await apiClient.post<{ id: number; in_trash: boolean }>(`/documents/${id}/toggle-trash/`);
+  async setTrash(id: string | number, inTrash: boolean): Promise<{ id: number; in_trash: boolean }> {
+    const res = await apiClient.post<{ id: number; in_trash: boolean }>(`/documents/${id}/toggle-trash/`, { in_trash: inTrash });
     return res.data;
   },
 
   /**
-   * Toggle read status.
+   * Mark as read (true) or unread (false); like setTrash, the wanted state is sent.
    */
-  async toggleRead(id: string | number): Promise<{ id: number; last_read: string | null }> {
-    const res = await apiClient.post<{ id: number; last_read: string | null }>(`/documents/${id}/toggle-read/`);
+  async setRead(id: string | number, read: boolean): Promise<{ id: number; last_read: string | null }> {
+    const res = await apiClient.post<{ id: number; last_read: string | null }>(`/documents/${id}/toggle-read/`, { read });
     return res.data;
   },
 

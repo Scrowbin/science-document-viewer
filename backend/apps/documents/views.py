@@ -94,6 +94,15 @@ BULK_ACTIONS = {
 BULK_MAX_IDS = 500
 
 
+def _wanted_state(request, name):
+    """The optional boolean `name` in the body: the state the client wants, or None to switch.
+    Sending it keeps a request from an out-of-date tab from doing the opposite."""
+    value = request_object(request).get(name)
+    if value is not None and not isinstance(value, bool):
+        raise ValidationError({name: "Must be true or false."})
+    return value
+
+
 def _parse_int(value, name):
     try:
         return int(value)
@@ -523,15 +532,20 @@ class DocumentViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], url_path="toggle-trash")
     def toggle_trash(self, request, pk=None):
         doc = self.get_object()
-        doc.in_trash = not doc.in_trash
+        wanted = _wanted_state(request, "in_trash")
+        doc.in_trash = (not doc.in_trash) if wanted is None else wanted
         doc.save(update_fields=["in_trash"])
         return Response({"id": doc.id, "in_trash": doc.in_trash})
 
     @action(detail=True, methods=["post"], url_path="toggle-read")
     def toggle_read(self, request, pk=None):
         doc = self.get_object()
-        doc.last_read = None if doc.last_read else timezone.now()
-        doc.save(update_fields=["last_read"])
+        wanted = _wanted_state(request, "read")
+        if wanted is None:
+            wanted = not doc.last_read
+        if wanted != bool(doc.last_read):
+            doc.last_read = timezone.now() if wanted else None
+            doc.save(update_fields=["last_read"])
         return Response({"id": doc.id, "last_read": doc.last_read})
 
     @action(detail=True, methods=["post"], url_path="mark-read")

@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.http import Http404
 from django.urls import reverse
 from .models import (
     Author, Tag, Domain, Document, DocumentAuthor,
@@ -321,6 +322,13 @@ class DocumentCreateUpdateSerializer(serializers.ModelSerializer):
         old_file_name = instance.file.name if instance.file else ""
         try:
             with transaction.atomic():
+                # Saving writes every field (and inserts a missing row again), so start from the
+                # current row: `instance` was read earlier and may miss newer changes.
+                current = Document.objects.select_for_update().filter(pk=instance.pk).first()
+                if current is None:
+                    raise Http404
+                instance = current
+                old_file_name = instance.file.name if instance.file else ""
                 document = super().update(instance, validated_data)
 
                 if author_names is not None or tag_names is not None or domain_names is not None:

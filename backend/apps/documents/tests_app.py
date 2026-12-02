@@ -1323,6 +1323,72 @@ class FindFullTextRaceTests(_SharedFixture):
         self.assertEqual(self._stored(), [])
 
 
+class EditDuringOtherChangesTests(_SharedFixture):
+    """Editing some fields must not write old values of the others over newer changes."""
+
+    def _edit(self, between):
+        """PATCH the title; `between` runs after the request has read the paper."""
+        from .views import DocumentViewSet
+        original = DocumentViewSet.perform_update
+
+        def perform_update(view, serializer):
+            between()
+            return original(view, serializer)
+
+        client = self._as(self.owner)
+        client.raise_request_exception = False
+        with patch.object(DocumentViewSet, "perform_update", perform_update):
+            return client.patch(f"/api/v1/documents/{self.doc.id}/", {"title": "New title"}, format="json")
+
+    def test_other_fields_keep_their_newer_values(self):
+        rows = Document.objects.filter(id=self.doc.id)
+        rows.update(rag_status="INDEXING")
+        resp = self._edit(lambda: rows.update(rag_status="INDEXED", in_trash=True, doi="10.1000/new"))
+        self.assertEqual(resp.status_code, 200)
+        self.doc.refresh_from_db()
+        self.assertEqual(
+            (self.doc.title, self.doc.rag_status, self.doc.in_trash, self.doc.doi),
+            ("New title", "INDEXED", True, "10.1000/new"),
+        )
+        self.assertEqual(resp.data["rag_status"], "INDEXED")
+
+    def test_a_pdf_attached_meanwhile_is_kept(self):
+        Document.objects.filter(id=self.doc.id).update(file="")
+        resp = self._edit(lambda: Document.objects.filter(id=self.doc.id).update(file="documents/new.pdf"))
+        self.assertEqual(resp.status_code, 200)
+        self.doc.refresh_from_db()
+        self.assertEqual(self.doc.file.name, "documents/new.pdf")
+
+    def test_a_deleted_paper_does_not_come_back(self):
+        resp = self._edit(lambda: Document.objects.filter(id=self.doc.id).delete())
+        self.assertEqual(resp.status_code, 404)
+        self.assertFalse(Document.objects.filter(id=self.doc.id).exists())
+
+
+class WantedStateTests(_SharedFixture):
+    """Trash and read status can be set, not only switched, so an out-of-date tab cannot undo them."""
+
+    def test_trash_and_restore(self):
+        c = self._as(self.owner)
+        url = f"/api/v1/documents/{self.doc.id}/toggle-trash/"
+        for wanted in (True, True, False, False):
+            resp = c.post(url, {"in_trash": wanted}, format="json")
+            self.assertEqual((resp.status_code, resp.data["in_trash"]), (200, wanted))
+        self.assertTrue(c.post(url).data["in_trash"])  # no body: switch, as before
+        self.assertEqual(c.post(url, {"in_trash": "yes"}, format="json").status_code, 400)
+
+    def test_read_and_unread(self):
+        c = self._as(self.owner)
+        url = f"/api/v1/documents/{self.doc.id}/toggle-read/"
+        first = c.post(url, {"read": True}, format="json").data["last_read"]
+        self.assertIsNotNone(first)
+        self.assertEqual(c.post(url, {"read": True}, format="json").data["last_read"], first)
+        self.assertIsNone(c.post(url, {"read": False}, format="json").data["last_read"])
+        self.assertIsNone(c.post(url, {"read": False}, format="json").data["last_read"])
+        self.assertIsNotNone(c.post(url).data["last_read"])  # no body: switch, as before
+        self.assertEqual(c.post(url, {"read": 1}, format="json").status_code, 400)
+
+
 class MalformedRequestTests(_SharedFixture):
     """Malformed input gets a 4xx answer, never a server error."""
 
