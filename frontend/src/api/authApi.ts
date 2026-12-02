@@ -64,13 +64,28 @@ export const authApi = {
    * Register a new user account.
    */
   async register(data: RegisterData): Promise<{ user: User; tokens: TokenResponse }> {
-    const username = data.name.trim().toLowerCase().replace(/\s+/g, '_') || data.email.split('@')[0];
-    const res = await apiClient.post<RegisterResponse>('/auth/register/', {
+    // The form asks for a full name, the server for a username: keep only the characters Django allows.
+    const toUsername = (s: string) => s.trim().toLowerCase().replace(/\s+/g, '_').replace(/[^\p{L}\p{N}_.@+-]/gu, '');
+    const base = (toUsername(data.name) || toUsername(data.email.split('@')[0]) || 'user').slice(0, 140);
+    const send = (username: string) => apiClient.post<RegisterResponse>('/auth/register/', {
       username,
       email: data.email,
       password: data.password,
       institution: data.institution?.trim() || '',
     });
+    let res;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        res = await send(attempt === 0 ? base : `${base}_${Math.floor(1000 + Math.random() * 9000)}`);
+        break;
+      } catch (err) {
+        // Two people with the same name: only the derived username is taken, so add a number.
+        const fields = axios.isAxiosError(err) && err.response?.status === 400 ? err.response.data : null;
+        const onlyNameTaken = fields && typeof fields === 'object' && Object.keys(fields).join() === 'username'
+          && /already exists/i.test(String((fields as { username?: unknown }).username));
+        if (!onlyNameTaken || attempt >= 3) throw err;
+      }
+    }
 
     const { user: registeredUser, tokens } = res.data;
     localStorage.setItem('scidocs_auth_token', tokens.access);

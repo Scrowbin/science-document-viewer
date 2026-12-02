@@ -44,7 +44,9 @@ function apiErrorMessage(err: unknown, fallback: string): string {
         : 'Too many attempts. Please wait a moment and try again.';
     }
     if (data && typeof data === 'object') {
-      const first = Object.values(data)[0];
+      // The username is derived from the name, so another field's error is the one to report.
+      const keys = Object.keys(data);
+      const first = data[keys.find((k) => k !== 'username') ?? keys[0]];
       if (typeof first === 'string') return first;
       if (Array.isArray(first) && typeof first[0] === 'string') return first[0];
     }
@@ -158,7 +160,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err) {
       clearStoredAuth();
       // The username is derived from the Full Name field, so report username errors in those terms.
-      const nameRejected = isAxiosError(err) && !!(err.response?.data as Record<string, unknown> | undefined)?.username;
+      // Other problems (such as an email already in use) come first: the name alone is then not the cause.
+      const fields = isAxiosError(err) ? (err.response?.data as Record<string, unknown> | undefined) : undefined;
+      const nameRejected = !!fields?.username && Object.keys(fields).length === 1;
       setAuthState({
         ...LOGGED_OUT,
         error: nameRejected
