@@ -120,6 +120,8 @@ export interface RagStatusEntry {
 }
 
 const KNOWN_RAG_STATUSES: readonly RagStatus[] = ['PENDING', 'INDEXING', 'INDEXED', 'FAILED'];
+/** Most ids the server accepts in one /documents/rag-status/ request (RAG_STATUS_MAX_IDS). */
+const RAG_STATUS_MAX_IDS = 100;
 
 /** Chunk inspector response; hierarchical answers may also carry `parents` (FR-15). */
 export type ChunkInspection = DocumentChunksResponse & { parents?: ChunkParent[]; total_parents?: number };
@@ -143,18 +145,27 @@ export const ragApi = {
   },
 
   /**
-   * Batched indexing status for several documents (one request per polling tick).
+   * Batched indexing status for several documents (one request per 100 documents per polling tick).
    * Only documents the user can access are returned. Rejects with the axios error, so the
    * caller can detect a 404 (endpoint not deployed) and fall back to per-document refreshes.
    */
   async getRagStatuses(ids: string[], options: RagRequestOptions = {}): Promise<RagStatusEntry[]> {
     type Row = { id: number | string; rag_status?: string };
-    const response = await apiClient.get<Row[] | { results?: Row[] }>('/documents/rag-status/', {
-      params: { ids: ids.join(',') },
-      signal: options.signal,
-    });
-    const data = response.data;
-    const rows: Row[] = Array.isArray(data) ? data : Array.isArray(data?.results) ? data.results : [];
+    // The server answers 400 for more than RAG_STATUS_MAX_IDS ids (e.g. after re-indexing a large
+    // library), which stopped every status update: ask in batches.
+    const batches: string[][] = [];
+    for (let i = 0; i < ids.length; i += RAG_STATUS_MAX_IDS) batches.push(ids.slice(i, i + RAG_STATUS_MAX_IDS));
+    const responses = await Promise.all(
+      batches.map((batch) =>
+        apiClient.get<Row[] | { results?: Row[] }>('/documents/rag-status/', {
+          params: { ids: batch.join(',') },
+          signal: options.signal,
+        })
+      )
+    );
+    const rows: Row[] = responses.flatMap(({ data }) =>
+      Array.isArray(data) ? data : Array.isArray(data?.results) ? data.results : []
+    );
     return rows.map((row) => ({
       id: String(row.id),
       ragStatus: KNOWN_RAG_STATUSES.includes(row.rag_status as RagStatus) ? (row.rag_status as RagStatus) : undefined,
