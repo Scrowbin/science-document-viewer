@@ -181,6 +181,9 @@ class DocumentCreateUpdateSerializer(serializers.ModelSerializer):
             'extra', 'in_trash', 'is_publication', 'is_duplicate', 'last_read',
             'author_names', 'tag_names', 'domain_names'
         )
+        # The stored path ("documents/<name>") must fit the 100-character column, but papers
+        # often have longer file names: storage shortens the name instead of refusing the upload.
+        extra_kwargs = {'file': {'max_length': None}}
 
     def to_internal_value(self, data):
         # QueryDict (multipart) keeps each key's last value only.

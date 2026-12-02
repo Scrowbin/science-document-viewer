@@ -389,3 +389,34 @@ class TestSettingsIsolationTests(TestCase):
         finally:
             if os.path.exists(path):
                 os.remove(path)
+
+
+class LongFileNameTests(_MediaTestCase):
+    """Paper PDFs often have long or non-ASCII file names; they are stored, not refused."""
+
+    def test_long_and_non_ascii_file_names_are_stored(self):
+        names = ("x" * 240 + ".pdf", "Phân tích dữ liệu – 論文 (final).pdf")
+        for name in names:
+            upload = SimpleUploadedFile(name, PDF_BYTES, content_type="application/pdf")
+            resp = self.client.post("/api/v1/documents/", {"title": "Long name", "file": upload}, format="multipart")
+            self.assertEqual(resp.status_code, status.HTTP_201_CREATED, resp.data)
+            doc = Document.objects.get(id=resp.data["id"])
+            self.assertLessEqual(len(doc.file.name), Document._meta.get_field("file").max_length)
+            self.assertTrue(doc.file.name.endswith(".pdf"))
+            self.assertTrue(os.path.exists(doc.file.path))
+            served = self.client.get(f"/api/v1/documents/{doc.id}/file/")
+            self.assertEqual(served.status_code, status.HTTP_200_OK)
+            self.assertEqual(b"".join(served.streaming_content), PDF_BYTES)
+
+        # Attaching a PDF with a long name to an existing paper works too.
+        doc = Document.objects.create(owner=self.owner, title="No PDF yet")
+        upload = SimpleUploadedFile("y" * 200 + ".pdf", PDF_BYTES, content_type="application/pdf")
+        resp = self.client.patch(f"/api/v1/documents/{doc.id}/", {"file": upload}, format="multipart")
+        self.assertEqual(resp.status_code, status.HTTP_200_OK, resp.data)
+        doc.refresh_from_db()
+        self.assertTrue(doc.file.name.endswith(".pdf"))
+
+    def test_other_files_are_still_refused(self):
+        upload = SimpleUploadedFile("z" * 150 + ".txt", PDF_BYTES, content_type="text/plain")
+        resp = self.client.post("/api/v1/documents/", {"title": "Not a PDF", "file": upload}, format="multipart")
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
