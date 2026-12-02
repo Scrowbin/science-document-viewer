@@ -123,7 +123,7 @@ function describeRequestError(info: RagErrorInfo, kind: ChatRequestKind): string
     case 'network':
       return 'Cannot reach the server. Check that the backend is running and your connection is up.';
     case 'not_found':
-      return 'This document no longer exists on the server.';
+      return 'This document was deleted or is no longer shared with you.';
     case 'server':
       return `${what} failed on the server${info.status ? ` (HTTP ${info.status})` : ''}${
         info.detail ? `: ${info.detail}` : '.'

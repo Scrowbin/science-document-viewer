@@ -455,6 +455,15 @@ export function HomePage() {
       await refreshDocument(doc.id);
       showToast('Full-text PDF downloaded and attached');
     } catch (err) {
+      const code = (err as { code?: string } | null)?.code;
+      if (code === 'ECONNABORTED' || code === 'ETIMEDOUT') {
+        // The server keeps searching after the browser stops waiting and attaches the PDF if it finds one.
+        showToast('The search is taking long and continues on the server; the PDF will appear here if one is found.');
+        [30_000, 90_000].forEach((wait) => {
+          window.setTimeout(() => void refreshDocument(doc.id).catch(() => undefined), wait);
+        });
+        return;
+      }
       showToast(describeApiError(err, 'Could not find an open-access PDF for this document.'), 'error');
     }
   }, [refreshDocument, showToast]);
