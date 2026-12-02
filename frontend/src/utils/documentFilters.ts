@@ -3,6 +3,14 @@ import type { Document, SortKey, SortDirection } from '../types';
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
 /**
+ * Search text without case or accents, like the sort order: "nguyen" finds "Nguyễn", and text taken
+ * from PDFs in decomposed Unicode still matches what the user types.
+ */
+function foldForSearch(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+}
+
+/**
  * Generic sort for the document table (one SortState: key + direction).
  * Text columns compare case- and accent-insensitively with natural number order; empty values
  * always sort last in either direction; ties fall back to the title so the order is stable.
@@ -100,13 +108,14 @@ export function filterDocuments(
 
     // 4. Search Query Filtering
     if (query.trim()) {
-      const q = query.trim().toLowerCase();
-      const matchTitle = doc.title.toLowerCase().includes(q);
-      const matchCreator = doc.creator.toLowerCase().includes(q);
-      const matchTags = doc.metadata.tags?.some((t) => t.toLowerCase().includes(q)) ?? false;
-      const matchDomains = doc.metadata.domains?.some((d) => d.toLowerCase().includes(q)) ?? false;
-      const matchDoi = doc.metadata.doi?.toLowerCase().includes(q) ?? false;
-      const matchAbstract = doc.metadata.extra?.toLowerCase().includes(q) ?? false;
+      const q = foldForSearch(query.trim());
+      const has = (text: string | undefined) => (text ? foldForSearch(text).includes(q) : false);
+      const matchTitle = has(doc.title);
+      const matchCreator = has(doc.creator);
+      const matchTags = doc.metadata.tags?.some(has) ?? false;
+      const matchDomains = doc.metadata.domains?.some(has) ?? false;
+      const matchDoi = has(doc.metadata.doi);
+      const matchAbstract = has(doc.metadata.extra);
       return matchTitle || matchCreator || matchTags || matchDomains || matchDoi || matchAbstract;
     }
 
