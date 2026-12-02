@@ -509,7 +509,10 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
       const res = await inOrder([doc.id], () => documentsApi.markRead(doc.id));
       setDocuments((prev) => prev.map((d) => (d.id === doc.id ? { ...d, lastRead: res.last_read ?? optimistic } : d)));
     } catch (err) {
+      // A viewer or commenter may not change the read status: undo the optimistic value
+      // (unless something newer has replaced it), so Recently Read matches the server.
       console.warn('Mark read failed:', err);
+      setDocuments((prev) => prev.map((d) => (d.id === doc.id && d.lastRead === optimistic ? { ...d, lastRead: doc.lastRead } : d)));
     }
   }, [inOrder]);
 
