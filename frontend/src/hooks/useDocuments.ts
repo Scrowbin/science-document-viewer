@@ -119,11 +119,14 @@ const FAILURE_REASONS: Record<string, string> = {
   error: 'server or connection error',
 };
 
+/** Bulk actions the server allows with EDIT access; the others are owner-only (`BULK_ACTIONS` in views.py). */
+const EDIT_ACTIONS = new Set<BulkAction>(['add_tag', 'remove_tag']);
+
 function plural(n: number): string {
   return `${n} document${n === 1 ? '' : 's'}`;
 }
 
-/** "Moved 5 documents to "Methods"" / "2 could not be moved: permission denied". */
+/** "Moved 5 documents to "Methods"" / "2 could not be moved: only the owner can do this". */
 function describeBulkOutcome(action: BulkAction, outcome: BulkOutcome, opts: BulkActionOptions): string {
   const parts: string[] = [];
   const n = outcome.succeeded.length;
@@ -139,7 +142,9 @@ function describeBulkOutcome(action: BulkAction, outcome: BulkOutcome, opts: Bul
   if (outcome.failed.length > 0) {
     const counts = new Map<string, number>();
     outcome.failed.forEach((f) => {
-      const label = FAILURE_REASONS[f.reason] ?? f.reason;
+      const label = f.reason === 'permission_denied'
+        ? (EDIT_ACTIONS.has(action) ? 'needs edit access' : 'only the owner can do this')
+        : FAILURE_REASONS[f.reason] ?? f.reason;
       counts.set(label, (counts.get(label) ?? 0) + 1);
     });
     const reasons = Array.from(counts.entries())

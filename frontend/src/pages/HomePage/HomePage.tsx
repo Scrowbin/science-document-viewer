@@ -490,9 +490,12 @@ export function HomePage() {
   }, [tabs, activeTabId]);
 
   // ─── Bulk actions on the visible multi-selection ──────────────────────────
+  const getAccess = useDocumentAccess();
   const bulkActionHandlers = useMemo<BulkActionHandlers>(() => {
     const ids = visibleSelectedIds;
     const count = ids.length;
+    // Trash and delete are owner-only: the server refuses other people's papers, so their tabs stay open.
+    const ownedIds = visibleSelectedDocs.filter((d) => getAccess(d).isOwner).map((d) => d.id);
     return {
       onMove: (collectionId, collectionName) => {
         void handleBulkAction('move', ids, { collectionId, collectionName });
@@ -511,7 +514,7 @@ export function HomePage() {
       },
       onTrash: () => {
         clearSelection();
-        closeTabsForDocuments(ids);
+        closeTabsForDocuments(ownedIds);
         void handleBulkAction('trash', ids);
       },
       onRestore: () => {
@@ -523,7 +526,7 @@ export function HomePage() {
           `Permanently delete ${count} document${count === 1 ? '' : 's'}? This removes their PDFs and AI indexes and cannot be undone.`
         );
         if (!ok) return;
-        closeTabsForDocuments(ids);
+        closeTabsForDocuments(ownedIds);
         clearSelection();
         void handleBulkAction('delete', ids);
       },
@@ -535,10 +538,9 @@ export function HomePage() {
       },
       onClearSelection: clearSelection,
     };
-  }, [visibleSelectedIds, visibleSelectedDocs, handleBulkAction, showToast, closeTabsForDocuments, clearSelection]);
+  }, [visibleSelectedIds, visibleSelectedDocs, getAccess, handleBulkAction, showToast, closeTabsForDocuments, clearSelection]);
 
   /** Delete/Backspace: one document keeps the single-item rules; several ask first. */
-  const getAccess = useDocumentAccess();
   const handleDeleteSelectedDocument = useCallback(() => {
     if (visibleSelectedIds.length === 0) return;
     if (visibleSelectedIds.length === 1) {
