@@ -8,6 +8,7 @@ import {
 } from '../../utils/citationGeometry';
 import { documentsApi } from '../../api/documentsApi';
 import { describeApiError } from '../../hooks/useDocuments';
+import { useDocumentAccess } from '../../hooks/useDocumentAccess';
 import { resolveFileUrl } from './pdfAssets';
 import { usePdfDocument, type PdfSource } from './usePdfDocument';
 import { useZoom, type ZoomMode } from './useZoom';
@@ -1108,8 +1109,11 @@ const PdfViewerInner: React.FC<InnerProps> = ({ doc, annotationsState, onFileAtt
   };
 
   // ─── Attach a PDF to a metadata-only entry (uploads it and starts indexing) ──
+  const getAccess = useDocumentAccess();
   const attachInputRef = useRef<HTMLInputElement | null>(null);
   const [isAttaching, setIsAttaching] = useState(false);
+  // Only the owner may change the file (the server refuses everyone else).
+  const canAttach = getAccess(doc).isOwner;
   const handleAttachFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -1444,13 +1448,17 @@ const PdfViewerInner: React.FC<InnerProps> = ({ doc, annotationsState, onFileAtt
               <div className={styles.viewerStatus} role="status">
                 <div className={styles.viewerStatusTitle}>No PDF attached</div>
                 <div className={styles.viewerStatusText}>
-                  This entry only has bibliographic metadata. Attach the paper's PDF to read it and use the AI assistant.
+                  {canAttach
+                    ? "This entry only has bibliographic metadata. Attach the paper's PDF to read it and use the AI assistant."
+                    : 'This entry only has bibliographic metadata. Only its owner can attach the PDF.'}
                 </div>
-                <div className={styles.viewerStatusActions}>
-                  <button type="button" className={styles.btnPrimary} disabled={isAttaching} onClick={() => attachInputRef.current?.click()} title="Upload the original PDF for this paper">
-                    <FaFolderOpen /> {isAttaching ? 'Uploading…' : 'Attach PDF'}
-                  </button>
-                </div>
+                {canAttach && (
+                  <div className={styles.viewerStatusActions}>
+                    <button type="button" className={styles.btnPrimary} disabled={isAttaching} onClick={() => attachInputRef.current?.click()} title="Upload the original PDF for this paper">
+                      <FaFolderOpen /> {isAttaching ? 'Uploading…' : 'Attach PDF'}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
