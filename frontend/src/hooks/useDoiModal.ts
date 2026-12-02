@@ -16,8 +16,8 @@ export interface UseDoiModalReturn {
   closeDoiModal: () => void;
   setDoiInput: (val: string) => void;
   handleLookupDoi: () => Promise<void>;
-  /** Creates the document on the server; `onCreated` receives the saved document. */
-  handleSaveDoiDocument: (onCreated: (doc: Document) => void) => Promise<void>;
+  /** Creates the document on the server (filed in `collectionId` when given); `onCreated` receives it. */
+  handleSaveDoiDocument: (onCreated: (doc: Document) => void, collectionId?: string | null) => Promise<void>;
 }
 
 export function useDoiModal(showToast: ToastFn): UseDoiModalReturn {
@@ -86,7 +86,7 @@ export function useDoiModal(showToast: ToastFn): UseDoiModalReturn {
     }
   }, [doiInput, isLookingUpDoi]);
 
-  const handleSaveDoiDocument = useCallback(async (onCreated: (doc: Document) => void) => {
+  const handleSaveDoiDocument = useCallback(async (onCreated: (doc: Document) => void, collectionId?: string | null) => {
     if (!doiPreview || isSavingRef.current) return;
     isSavingRef.current = true;
     setIsSavingDoi(true);
@@ -106,13 +106,14 @@ export function useDoiModal(showToast: ToastFn): UseDoiModalReturn {
         language: doiPreview.language || '',
         license: doiPreview.license || '',
         date: normalizeDateForApi(doiPreview.date),
+        ...(collectionId ? { primary_collection: collectionId } : {}),
       });
-      onCreated(newDoc);
+      showToast(`Added "${newDoc.title}" to library`);
+      onCreated(newDoc); // after the toast, so a message from onCreated is the one shown
       lookupIdRef.current += 1;
       setShowDoiModal(false);
       setDoiPreview(null);
       setDoiInputState('');
-      showToast(`Added "${newDoc.title}" to library`);
     } catch (err) {
       console.warn('Saving DOI document failed:', err);
       setDoiError(describeApiError(err, 'Failed to save document'));

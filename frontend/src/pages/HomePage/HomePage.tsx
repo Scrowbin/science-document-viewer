@@ -1056,10 +1056,14 @@ export function HomePage() {
           onInputChange={setDoiInput}
           onLookup={() => void handleLookupDoi()}
           onSave={() =>
+            // Filed like an upload: in the open collection when papers can be added to it.
             void handleSaveDoiDocument((doc) => {
               setDocuments((prev) => [doc, ...prev]);
               selectOnly(doc.id);
-            })
+              if (selectedCollection && !canAddToSelected) {
+                showToast(`Added to your library. You cannot add documents to "${selectedCollection.name}".`);
+              }
+            }, canAddToSelected ? selectedCollectionId : null)
           }
           onClose={closeDoiModal}
         />
