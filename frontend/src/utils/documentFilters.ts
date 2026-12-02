@@ -76,7 +76,8 @@ export function filterDocuments(
           if (doc.inTrash || !doc.lastRead) return false;
           break;
         case 'publications':
-          if (doc.inTrash || !doc.isPublication) return false;
+          // The user's own work: a shared paper the owner marked is not the user's publication.
+          if (doc.inTrash || !doc.isPublication || sharedDocIds?.has(doc.id)) return false;
           break;
         case 'duplicates':
           if (doc.inTrash || !doc.isDuplicate) return false;

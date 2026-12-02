@@ -81,7 +81,8 @@ RAG_STATUS_MAX_IDS = 100
 
 # Fields only the document owner may change through PUT/PATCH (an EDIT share may edit metadata).
 # Moving a document into another collection could expose it through that collection's shares.
-OWNER_ONLY_FIELDS = ("primary_collection", "in_trash", "is_duplicate", "file")
+# "My Publications" lists the owner's own work, so only the owner decides what is in it.
+OWNER_ONLY_FIELDS = ("primary_collection", "in_trash", "is_duplicate", "is_publication", "file")
 
 # Bulk action -> minimum permission, mirroring the single-document actions in permissions.py.
 BULK_ACTIONS = {
@@ -309,7 +310,8 @@ class DocumentViewSet(viewsets.ModelViewSet):
         if section == "recent":
             queryset = queryset.filter(last_read__isnull=False).order_by("-last_read")
         elif section == "publications":
-            queryset = queryset.filter(is_publication=True)
+            # The user's own publications, not papers marked in other people's libraries.
+            queryset = queryset.filter(is_publication=True, owner=self.request.user)
         elif section == "duplicates":
             queryset = queryset.filter(is_duplicate=True)
         elif section == "unfiled":

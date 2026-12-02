@@ -773,7 +773,7 @@ export const DocumentTable: React.FC<DocumentTableProps> = ({
             </div>
           )}
 
-          {!menuDoc.inTrash && onTogglePublication && menuAccess.canEdit && (
+          {!menuDoc.inTrash && onTogglePublication && menuAccess.isOwner && (
             <div role="menuitem" tabIndex={-1} className={styles.contextMenuItem} onClick={act(() => onTogglePublication(menuDoc))}>
               <FaBook aria-hidden="true" style={{ color: '#0f766e' }} />
               <span>{menuDoc.isPublication ? 'Remove from My Publications' : 'Add to My Publications'}</span>

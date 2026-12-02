@@ -207,7 +207,7 @@ export function HomePage() {
       all: nonTrash.length,
       shared: nonTrash.filter((d) => sharedDocIds.has(d.id)).length,
       recent: nonTrash.filter((d) => Boolean(d.lastRead)).length,
-      publications: nonTrash.filter((d) => d.isPublication).length,
+      publications: nonTrash.filter((d) => d.isPublication && !sharedDocIds.has(d.id)).length,
       duplicates: nonTrash.filter((d) => d.isDuplicate).length,
       unfiled: nonTrash.filter((d) => !d.collectionId).length,
       trash: libraryDocuments.filter((d) => d.inTrash).length,

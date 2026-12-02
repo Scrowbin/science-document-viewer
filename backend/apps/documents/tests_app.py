@@ -907,7 +907,8 @@ class DocumentUpdateRuleTests(_SharedFixture):
         mine = self.Collection.objects.create(owner=self.editor, name="Editor own")
         url = f"/api/v1/documents/{self.doc.id}/"
         c = self._as(self.editor)
-        for payload in ({"in_trash": True}, {"is_duplicate": True}, {"primary_collection": mine.id}):
+        for payload in ({"in_trash": True}, {"is_duplicate": True}, {"is_publication": True},
+                        {"primary_collection": mine.id}):
             self.assertEqual(c.patch(url, payload, format="json").status_code, status.HTTP_403_FORBIDDEN, payload)
         resp = c.patch(url, {"file": SimpleUploadedFile("x.pdf", PDF_BYTES, content_type="application/pdf")},
                        format="multipart")
@@ -922,6 +923,15 @@ class DocumentUpdateRuleTests(_SharedFixture):
         # The owner may change them.
         self.assertEqual(self._as(self.owner).patch(url, {"is_duplicate": True}, format="json").status_code,
                          status.HTTP_200_OK)
+
+    def test_my_publications_lists_only_the_users_own_papers(self):
+        self.doc.is_publication = True
+        self.doc.save(update_fields=["is_publication"])
+        own = Document.objects.create(owner=self.editor, title="Editor's paper", is_publication=True)
+        resp = self._as(self.editor).get("/api/v1/documents/?section=publications")
+        self.assertEqual([d["id"] for d in resp.data], [own.id])
+        resp = self._as(self.owner).get("/api/v1/documents/?section=publications")
+        self.assertEqual([d["id"] for d in resp.data], [self.doc.id])
 
     def test_replacing_pdf_removes_old_file(self):
         old_path = self.doc.file.path
