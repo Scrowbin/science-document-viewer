@@ -64,6 +64,7 @@ export function ChatSessionProvider({ namespace, setRagStatus, refreshDocument, 
   const [pendingByDoc, setPendingByDoc] = useState<Record<string, ChatPendingRequest | undefined>>({});
   const controllersRef = useRef(new Map<string, AbortController>());
   const dirtyRef = useRef(new Set<string>());
+  const draftsRef = useRef(new Map<string, string>());
 
   // Mirror changed sessions to sessionStorage.
   useEffect(() => {
@@ -122,6 +123,13 @@ export function ChatSessionProvider({ namespace, setRagStatus, refreshDocument, 
     controllersRef.current.get(docId)?.abort();
   }, []);
 
+  // Read when the panel mounts and written on every keystroke, so no re-render is needed.
+  const getDraft = useCallback((docId: string) => draftsRef.current.get(docId) ?? '', []);
+  const setDraft = useCallback((docId: string, text: string) => {
+    if (text) draftsRef.current.set(docId, text);
+    else draftsRef.current.delete(docId);
+  }, []);
+
   const getSession = useCallback(
     (docId: string): ChatSession => ({
       messages: messagesByDoc[docId] ?? EMPTY_MESSAGES,
@@ -138,10 +146,12 @@ export function ChatSessionProvider({ namespace, setRagStatus, refreshDocument, 
       beginRequest,
       endRequest,
       abortRequest,
+      getDraft,
+      setDraft,
       setRagStatus,
       refreshDocument,
     }),
-    [getSession, appendMessages, clearMessages, beginRequest, endRequest, abortRequest, setRagStatus, refreshDocument]
+    [getSession, appendMessages, clearMessages, beginRequest, endRequest, abortRequest, getDraft, setDraft, setRagStatus, refreshDocument]
   );
 
   return <ChatSessionContext.Provider value={value}>{children}</ChatSessionContext.Provider>;

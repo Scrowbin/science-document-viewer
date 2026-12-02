@@ -200,7 +200,11 @@ export const AiChatPanel: React.FC<AiChatPanelProps> = ({
 }) => {
   const chat = useChatSessions();
   const { messages, pending } = chat.getSession(doc.id);
-  const [inputQuery, setInputQuery] = useState('');
+  const [inputQuery, setInputQueryState] = useState(() => chat.getDraft(doc.id));
+  const setInputQuery = (text: string) => {
+    setInputQueryState(text);
+    chat.setDraft(doc.id, text);
+  };
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const messagesAreaRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);

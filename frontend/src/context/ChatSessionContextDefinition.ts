@@ -27,6 +27,10 @@ export interface ChatSessionContextValue {
   beginRequest: (docId: string, kind: ChatRequestKind) => AbortController;
   endRequest: (docId: string, controller: AbortController) => void;
   abortRequest: (docId: string) => void;
+  /** The unsent question typed for a document (memory only: kept across tab and document
+   *  switches, lost on reload and sign-out). */
+  getDraft: (docId: string) => string;
+  setDraft: (docId: string, text: string) => void;
   /** Document-level hooks supplied by the page (rag_status updates, detail refresh). */
   setRagStatus: (docId: string, status: RagStatus) => void;
   refreshDocument: (docId: string) => Promise<void>;
