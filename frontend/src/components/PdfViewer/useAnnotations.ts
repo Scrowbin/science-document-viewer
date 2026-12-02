@@ -240,7 +240,11 @@ export function useAnnotations(
         .catch((err) => {
           // Not saved: remove it rather than show something that disappears after a reload.
           setAnnotations((prev) => prev.filter((a) => a.id !== tempId));
-          report(`Couldn't save the ${kindLabel(input)} to the server, so it was removed. Please try again.`, err);
+          const status = axios.isAxiosError(err) ? err.response?.status : undefined;
+          const why = status === 403
+            ? 'You can no longer comment on this document.'
+            : status === 404 ? 'This document is no longer available.' : 'Please try again.';
+          report(`Couldn't save the ${kindLabel(input)} to the server, so it was removed. ${why}`, err);
           return null;
         });
       pendingCreates.current.set(tempId, request);

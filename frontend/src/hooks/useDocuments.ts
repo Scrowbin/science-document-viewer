@@ -36,6 +36,10 @@ export function describeApiError(err: unknown, fallback: string): string {
       return `${fallback}: too many requests.${wait}`;
     }
     const detail = firstServerMessage(err.response.data);
+    // Django's default 404 text ("No Collection matches the given query.") means it was deleted meanwhile.
+    if (status === 404 && detail && /^No \w+ matches the given query\.?$/.test(detail)) {
+      return `${fallback}: it no longer exists (it may have been deleted in another tab or by its owner).`;
+    }
     if (!detail && status >= 500) return `${fallback}: server error (HTTP ${status}). See the backend log for details.`;
     return `${fallback} (HTTP ${status})${detail ? `: ${detail}` : ''}`;
   }
