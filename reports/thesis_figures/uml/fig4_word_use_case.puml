@@ -17,7 +17,7 @@ rectangle "Hệ thống quản lý tài liệu và trợ lý RAG" {
   usecase "Quản lý thư mục, thẻ" as ORG
   usecase "Lọc và tìm kiếm thư viện" as FIND
   usecase "Tóm tắt tài liệu" as SUM
-  usecase "Xem các đoạn đã phân mảnh" as CHUNK
+  usecase "Xem các chunk" as CHUNK
 }
 
 Guest -- UC01

@@ -103,8 +103,8 @@ def fig_extraction():
     rec = [s[n]["evidence_recall"] for n in names]
     ms = [s[n]["timing"]["ms_per_page"] for n in names]
     hl = [n == "pymupdf_layout" for n in names]
-    fig, axes = plt.subplots(3, 1, figsize=(6.3, 7.0))
-    hbars(axes[0], labels, rec, hl, xlabel="Độ phủ bằng chứng")
+    fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.2))
+    hbars(axes[0], labels, rec, hl, xlabel="Evidence coverage")
     y = np.arange(len(names))[::-1]
     srcs = [("text", "Văn bản"), ("table", "Bảng"), ("formula", "Công thức")]
     h = 0.26
@@ -112,7 +112,7 @@ def fig_extraction():
         v = [s[n]["by_source"][k]["lcs"] for n in names]
         axes[1].barh(y + (1 - j) * h, v, height=h, color=C[j], edgecolor=SURF, linewidth=1, label=name)
     axes[1].set_xlim(0, 100)
-    axes[1].set_xlabel("LCS (%) theo loại nguồn bằng chứng")
+    axes[1].set_xlabel("LCS (%) theo loại nguồn evidence")
     axes[1].grid(axis="y", visible=False)
     axes[1].set_yticks(y, labels)
     axes[1].legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=3, fontsize=8.5)
@@ -121,8 +121,12 @@ def fig_extraction():
 
 
 # ----------------------------------------------------------------------------- phase 2: chunking x embedding
-P2_LABELS = {"e5": "e5-small-v2", "arctic": "arctic-embed-s", "modernbert": "ModernBERT-embed",
-             "gemma": "embeddinggemma-300m", "qwen": "Qwen3-Embedding-0.6B"}
+P2_LABELS = {"e5": "E5-small-v2", "arctic": "Arctic-embed-s", "modernbert": "ModernBERT-embed-base",
+             "gemma": "EmbeddingGemma-300M", "qwen": "Qwen3-Embedding-0.6B"}
+# Official model names for chart labels (the result files use Ollama tags as keys).
+LLM_NAMES = {"llama3.2:3b": "Llama-3.2-3B-Instruct", "llama3.2:1b": "Llama-3.2-1B-Instruct",
+             "qwen2.5:0.5b": "Qwen2.5-0.5B-Instruct", "qwen2.5:1.5b": "Qwen2.5-1.5B-Instruct",
+             "phi4-mini": "Phi-4-mini-instruct"}
 
 
 def phase2_ndcg(cohort="c_ret"):
@@ -151,7 +155,7 @@ def fig_retrieval_grid(cohort="c_ret"):
     """Phase 2: nDCG@10 for 3 chunkers x the embedders run on the cohort (C-RET: 5, PeerQA: 4)."""
     nd, src = phase2_ndcg(cohort)
     models = [m for m in ["e5", "arctic", "modernbert", "gemma", "qwen"] if any(k[1] == m for k in nd)]
-    chunkers = [("hierarchical", "hierarchical"), ("fixed_size", "fixed_size"), ("section_overlap", "section_overlap")]
+    chunkers = [("hierarchical", "hierarchical"), ("fixed_size", "fixed-size"), ("section_overlap", "section-overlap")]
     fig, ax = plt.subplots(figsize=(6.3, 4.2))
     y = np.arange(len(models))[::-1]
     h = 0.26
@@ -164,8 +168,8 @@ def fig_retrieval_grid(cohort="c_ret"):
                 ax.text(vi + 0.008, yi, f"{vi:.3f}", va="center", fontsize=8, color=INK)
     ax.set_yticks(y, [P2_LABELS[m] for m in models])
     ax.set_xlim(0, 0.86)
-    ax.set_xlabel("nDCG@10 (C-RET, 335 bài báo; truy xuất dense)" if cohort == "c_ret"
-                  else "nDCG@10 (PeerQA, 107 bài báo, văn bản từ PDF; truy xuất dense)")
+    ax.set_xlabel("nDCG@10 (C-RET, 335 bài báo; dense retrieval)" if cohort == "c_ret"
+                  else "nDCG@10 (PeerQA, 107 bài báo, văn bản từ PDF; dense retrieval)")
     ax.grid(axis="y", visible=False)
     ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=3, fontsize=8.5)
     print("  phase 2 source:", src)
@@ -176,7 +180,7 @@ def fig_retrieval_grid(cohort="c_ret"):
 def fig_phase3_tradeoff():
     """Phase 3: nDCG@10 against retrieval latency (log scale) for the 29 arms, per cohort."""
     d = J(PH / "phase_3_hybrid_reranking/artifacts/ndcg_latency_from_run_figures_2026-11-15.json")
-    fam = {"dense": ("dense", C[0]), "rrf": ("rrf / convex", C[1]), "convex": ("rrf / convex", C[1]),
+    fam = {"dense": ("dense", C[0]), "rrf": ("RRF / convex", C[1]), "convex": ("RRF / convex", C[1]),
            "dense+minilm": ("+ MiniLM", C[2]), "convex+minilm": ("+ MiniLM", C[2]),
            "dense+bgem3": ("+ bge-reranker-v2-m3", C[4]), "convex+bgem3": ("+ bge-reranker-v2-m3", C[4])}
     fig, axes = plt.subplots(1, 2, figsize=(6.3, 4.0), sharey=True)
@@ -194,13 +198,13 @@ def fig_phase3_tradeoff():
                 seen.add(name)
                 if emb == "gemma" and arm == "convex":
                     ax.scatter(x, v, s=90, facecolor="none", edgecolor=INK, linewidth=1.0, zorder=4)
-                    ax.annotate("embeddinggemma\nconvex (chọn)", (x, v), xytext=(28, -48), textcoords="offset points",
+                    ax.annotate("EmbeddingGemma-300M\nconvex (chọn)", (x, v), xytext=(28, -48), textcoords="offset points",
                                 fontsize=8, color=INK, arrowprops={"arrowstyle": "-", "color": INK2, "lw": 0.6})
         ax.scatter(lat["bm25"], c["bm25"], s=22, marker="s", color=GREY, edgecolor=SURF, linewidth=0.8, zorder=3,
                    label="BM25")
         ax.set_xscale("log")
         ax.set_title(title, fontsize=9.5, color=INK)
-        ax.set_xlabel("Độ trễ truy xuất\n(ms, thang log, GPU T4)")
+        ax.set_xlabel("Độ trễ retrieval\n(ms, thang log, GPU T4)")
     axes[0].set_ylabel("nDCG@10")
     h, lab = axes[0].get_legend_handles_labels()
     fig.legend(h, lab, loc="upper center", ncol=3, fontsize=8.5, bbox_to_anchor=(0.5, 1.0))
@@ -219,9 +223,9 @@ def fig_generation():
     for m in ("qwen2.5:1.5b", "phi4-mini"):
         rows.append((m, x["means"][m]["token_f1"], x["means"][m]["is_refusal"], x["per_model"][m]["latency_wall_s_p50"]))
     rows.sort(key=lambda r: -r[1])
-    labels = [r[0] for r in rows]
+    labels = [LLM_NAMES[r[0]] for r in rows]
     hl = [r[0] in ("llama3.2:3b", "qwen2.5:1.5b") for r in rows]
-    fig, axes = plt.subplots(3, 1, figsize=(6.3, 6.6))
+    fig, axes = plt.subplots(1, 3, figsize=(10.5, 2.8))
     hbars(axes[0], labels, [r[1] for r in rows], hl, xlabel="Token F1")
     hbars(axes[1], labels, [r[2] for r in rows], hl, fmt="{:.0%}", xlabel="Tỷ lệ từ chối trả lời")
     hbars(axes[2], labels, [r[3] for r in rows], hl, fmt="{:.1f} s", xlabel="Độ trễ P50 (s)")
@@ -247,7 +251,7 @@ def fig_human():
                 ax.text(l0 + vi / 2, yi, f"{int(vi)}", ha="center", va="center", fontsize=8,
                         color="white" if j in (0, 1) else INK)
         left += v
-    ax.set_yticks(y, models)
+    ax.set_yticks(y, [LLM_NAMES[m] for m in models])
     ax.set_xlim(0, 20)
     ax.set_xticks(range(0, 21, 5))
     ax.set_xlabel("Số câu trả lời (20 câu hỏi mỗi mô hình, một người đánh giá)")
@@ -258,11 +262,12 @@ def fig_human():
 
 # ----------------------------------------------------------------------------- phase 4: generation
 P4 = PH / "phase_4_generation/artifacts/summary.json"
-P4_MODELS = [("llama3.2:3b", "llama3.2:3b"), ("qwen2.5:1.5b", "qwen2.5:1.5b"), ("phi4-mini", "phi4-mini"),
-             ("qwen3:4b-instruct-2507-q4_K_M", "qwen3:4b"), ("gemma3:4b", "gemma3:4b")]
-P4_PANELS = [("c_ret", "gold", "C-RET, context chuẩn"), ("c_ret", "retrieved_gemma_dense", "C-RET, context từ truy xuất"),
+P4_MODELS = [("llama3.2:3b", "Llama-3.2-3B-Instruct"), ("qwen2.5:1.5b", "Qwen2.5-1.5B-Instruct"),
+             ("phi4-mini", "Phi-4-mini-instruct"), ("qwen3:4b-instruct-2507-q4_K_M", "Qwen3-4B-Instruct-2507"),
+             ("gemma3:4b", "Gemma-3-4B-IT")]
+P4_PANELS = [("c_ret", "gold", "C-RET, context chuẩn"), ("c_ret", "retrieved_gemma_dense", "C-RET, context từ retrieval"),
              ("peerqa_pdf", "gold", "PeerQA, context chuẩn"),
-             ("peerqa_pdf", "retrieved_gemma_dense", "PeerQA, context từ truy xuất")]
+             ("peerqa_pdf", "retrieved_gemma_dense", "PeerQA, context từ retrieval")]
 P4_CATS = [("Có căn cứ", ["SUPPORTED"]), ("Đúng một phần", ["MISSING_INFO - PARTIAL"]),
            ("Không căn cứ / mâu thuẫn", ["UNSUPPORTED", "CONTRADICTED"]),
            ("Từ chối hợp lệ", ["REFUSAL_VALID"]), ("Từ chối không cần thiết", ["MISSING_INFO - UNJUSTIFIED_REFUSAL"])]
@@ -313,7 +318,7 @@ def fig_phase4_gap():
             for yi, a, b in zip(y, g, t):
                 ax.plot([a, b], [yi, yi], color=GREY, linewidth=2, zorder=1)
             ax.scatter(g, y, s=46, color=C[0], edgecolor=SURF, linewidth=2, zorder=3, label="Context chuẩn")
-            ax.scatter(t, y, s=46, color=C[1], edgecolor=SURF, linewidth=2, zorder=3, label="Context từ truy xuất")
+            ax.scatter(t, y, s=46, color=C[1], edgecolor=SURF, linewidth=2, zorder=3, label="Context từ retrieval")
             ax.set_yticks(y, [nm for _, nm in P4_MODELS] if c == 0 else [""] * len(y))
             ax.tick_params(axis="y", length=0)
             ax.grid(axis="y", visible=False)

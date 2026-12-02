@@ -14,7 +14,7 @@ package "Backend (Django 5 + DRF)" <<subsystem>> {
   [users: xác thực JWT] as AUTH
   [collections_app: thư mục, chia sẻ] as COLL
   [documents: tài liệu, chú thích, quyền] as DOCS
-  [rag_service: đường ống RAG] as RAG
+  [rag_service: RAG pipeline] as RAG
   REST -- AUTH
   REST -- COLL
   REST -- DOCS
@@ -22,7 +22,7 @@ package "Backend (Django 5 + DRF)" <<subsystem>> {
 
 database "PostgreSQL" as DB
 artifact "Tệp PDF" as FS
-database "Qdrant nhúng" as QD
+database "Qdrant embedded mode" as QD
 [Ollama (LLM)] as OL
 node "Crossref / OpenAlex" <<external>> as EXT
 

@@ -26,20 +26,20 @@ API -> DB : Tạo bản ghi (PENDING)
 activate DB
 DB --> API
 deactivate DB
-API ->> W : Bắt đầu lập chỉ mục (bất đồng bộ)
+API ->> W : Bắt đầu indexing (bất đồng bộ)
 activate W
 API --> UI : Tài liệu đã tạo
 deactivate API
 UI --> U : Hiển thị tài liệu (PENDING)
 deactivate UI
 
-par Lập chỉ mục trong luồng nền
+par Indexing trong luồng nền
   W -> DB : Cập nhật INDEXING
   activate DB
   DB --> W
   deactivate DB
-  W -> W : Trích xuất, phân mảnh, nhúng
-  W -> Q : Ghi đoạn con và đoạn cha
+  W -> W : Trích xuất, chunking, tạo embedding
+  W -> Q : Ghi child chunk và parent chunk
   activate Q
   Q --> W
   deactivate Q
@@ -50,7 +50,7 @@ par Lập chỉ mục trong luồng nền
   deactivate W
 else Giao diện hỏi trạng thái song song (mỗi 4 giây)
   loop cho đến khi INDEXED hoặc FAILED
-    UI -> API : Hỏi trạng thái lập chỉ mục
+    UI -> API : Hỏi trạng thái indexing
     activate UI
     activate API
     API -> DB : Đọc rag_status

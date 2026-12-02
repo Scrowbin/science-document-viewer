@@ -11,25 +11,25 @@ U -> C : Nhập câu hỏi
 activate C
 C -> API : Gửi câu hỏi + document_id
 activate API
-API -> API : Xác thực JWT, kiểm tra quyền\n(409 nếu chưa lập chỉ mục xong)
+API -> API : Xác thực JWT, kiểm tra quyền\n(409 nếu chưa index xong)
 API -> RAG : query_document(câu hỏi)
 activate RAG
 RAG -> RAG : Sàng lọc câu hỏi
 alt câu hỏi bị chặn
   RAG --> API : Thông báo từ chối
 else câu hỏi hợp lệ
-  RAG -> Q : Truy xuất convex (dense + BM25)
+  RAG -> Q : Convex retrieval (dense + BM25)
   activate Q
-  Q --> RAG : Đoạn con + điểm
+  Q --> RAG : Child chunk + điểm
   deactivate Q
-  RAG -> Q : Lấy đoạn cha (≤ 5 đơn vị,\n≤ 1.600 token)
+  RAG -> Q : Lấy parent chunk (≤ 5 đơn vị,\n≤ 1.600 token)
   activate Q
-  Q --> RAG : Đoạn cha
+  Q --> RAG : Parent chunk
   deactivate Q
   alt độ tương đồng dense cao nhất < 0,30
     RAG --> API : Thông báo từ chối
   else đủ liên quan
-    RAG -> RAG : Sinh câu trả lời\n(Hình 4.7b)
+    RAG -> RAG : Sinh câu trả lời\n(Hình 4.6b)
     RAG --> API : Câu trả lời + nguồn
   end
 end
