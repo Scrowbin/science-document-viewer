@@ -143,7 +143,14 @@ function ShareModalContent({
       setShares((prev) => prev.filter((s) => s.id !== entry.id));
       onNotify?.(`Removed access for ${entry.sharedWithUsername || entry.sharedWithEmail}`);
     } catch (err) {
-      setError(describeApiError(err, 'Could not revoke access'));
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 404) {
+        // Already removed (another tab or window): the access is gone, as wanted.
+        setShares((prev) => prev.filter((s) => s.id !== entry.id));
+        onNotify?.(`Access for ${entry.sharedWithUsername || entry.sharedWithEmail} was already removed`);
+      } else {
+        setError(describeApiError(err, 'Could not revoke access'));
+      }
     } finally {
       setBusyShareId(null);
     }
