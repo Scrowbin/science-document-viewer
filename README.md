@@ -10,18 +10,19 @@ The project implements a Scientific Document Manager with a locally hosted RAG a
 
 | Phase | Methods compared | Data | Outcome |
 | :--- | :--- | :--- | :--- |
-| 1. PDF extraction | PyMuPDF (layout / plain), pypdf, pdfminer.six, pdfplumber, GROBID | OHR-Bench (706 docs, 6,916 questions) | PyMuPDF best and fastest (evidence coverage 0.747); GROBID clearly lower (0.494). PyMuPDF Layout kept |
-| 2. Chunking × embedding | 3 chunkers × 5 embedders (e5, arctic, ModernBERT, EmbeddingGemma, Qwen3-Embedding) | QASPER C-RET (335 papers / 567 questions), PeerQA | hierarchical best for every embedder (nDCG@10 0.703–0.721); embedders nearly tied with it. PeerQA rerun pending |
-| 3. Keyword, fusion, reranking | BM25, RRF, convex hybrid, 2 cross-encoders on 4 embedders | as Phase 2 | pending (Kaggle) |
-| 4. Answer generation | 5 small LLMs via Ollama, gold vs retrieved contexts, LLM judge | C-RET, PeerQA | pending (Kaggle) |
+| 1. PDF extraction | PyMuPDF (layout / plain), pypdf, pdfminer.six, pdfplumber, GROBID | OHR-Bench (706 docs, 6,916 questions) | PyMuPDF best and fastest (evidence coverage `0.747`, ~2.5 ms/page); GROBID lower (`0.494`). PyMuPDF Layout kept |
+| 2. Chunking × embedding | 3 chunkers (`hierarchical`, `fixed_size`, `section_overlap`) × 5 embedders (e5, arctic, ModernBERT, EmbeddingGemma, Qwen3-Embedding) | QASPER `C-RET` (335 papers / 567 questions), `PEERQA-PDF` (107 papers / 288 questions) | `hierarchical` best for every embedder on both datasets (`nDCG@10` `0.703–0.744` on C-RET, `0.705–0.722` on PeerQA); embedders close when paired with it |
+| 3. Keyword, fusion, reranking | BM25, RRF, convex hybrid (`0.7` dense + `0.3` BM25), 2 cross-encoders (`ms-marco-MiniLM-L6-v2`, `bge-reranker-v2-m3`) on 4 embedders (29 arms) | `C-RET`, `PEERQA-PDF` | `gemma:convex` selected (`0.744` C-RET, `0.742` PeerQA, ~1 ms fusion cost); `bge-reranker-v2-m3` adds at most `+0.003` / `+0.038` at ~1.5–2 s/query on GPU |
+| 4. Answer generation | 5 small LLMs via Ollama, gold evidence vs 4 retrieved pipelines, LLM judge (Claude Opus 5.5, 18,700 answers) | `C-RET` (567 questions), PeerQA (`≤ 181` author-answered questions) | `qwen3:4b` highest supported share with retrieved context (`62.1%` C-RET, `34.8%` PeerQA); `llama3.2:3b` kept as local CPU fallback |
 
-Methods, data, results and limitations are documented in [`eval/README.md`](eval/README.md). The thesis is [`DU_AN_CNTT_TOAN_VAN.md`](DU_AN_CNTT_TOAN_VAN.md).
+Methods, data, results and limitations are documented in [`eval/README.md`](eval/README.md). The thesis is [`THESIS/DU_AN_CNTT_TOAN_VAN.md`](THESIS/DU_AN_CNTT_TOAN_VAN.md).
 
 ### Scope & limitations
-1. **Language:** English-only scientific literature (QASPER: NLP/ML arXiv papers).
-2. **Evaluation scope:** Phases 2–4 use QASPER's own text, so extraction errors of the app are not included; Phase 4 compares gold-evidence and retrieved contexts to separate retrieval from generation.
-3. **Hardware:** evaluated on a commodity machine (CPU only, about 16 GB RAM, Ollama).
-4. **Proof of concept, not scalable as is:** everything runs locally on one machine and handles about one answer at a time. A desktop client + shared server model is a future extension, deferred until after the graduation project (see [`docs/design/DEPLOYMENT_PLAN.md`](docs/design/DEPLOYMENT_PLAN.md)).
+1. **Language & domain:** English-only scientific literature (QASPER: NLP/ML papers; PeerQA: reviewer questions on academic papers; OHR-Bench: multi-domain PDFs in Phase 1 only).
+2. **Evaluation scope:** Phases 2–4 use QASPER's structured `full_text` for `C-RET` (so `C-RET` retrieval excludes PDF extraction errors), while `PEERQA-PDF` uses PyMuPDF extraction; Phase 4 compares gold evidence against retrieved contexts to separate retrieval from generation.
+3. **Hardware:** Phases 2–4 latencies were measured on Kaggle GPUs for relative comparison, whereas the application runs locally on CPU (~16 GB RAM, `llama3.2:3b` fallback) with an optional Kaggle GPU demo server (`demo/kaggle_llm_server.ipynb`).
+4. **Groundedness evaluation:** Automatic metrics (`Token F1`, containment proxy) are lexical; the LLM judge was validated on 100 answers labelled by a single human reviewer (`93/100` 3-class agreement).
+5. **Proof of concept, not scalable as is:** Everything runs locally on one machine and handles about one answer at a time. A desktop client + shared server model is a future extension, deferred until after the graduation project (see [`docs/design/DEPLOYMENT_PLAN.md`](docs/design/DEPLOYMENT_PLAN.md)).
 
 ---
 
@@ -42,54 +43,22 @@ Methods, data, results and limitations are documented in [`eval/README.md`](eval
   - User identity managed via JWT authentication (`djangorestframework-simplejwt`) with token rotation and blacklist logout.
   - Document-level and folder-level sharing inheritance with 3 permission tiers enforced by the API: `VIEW` (read, chat, summarize), `COMMENT` (+ annotations), `EDIT` (+ metadata edits); delete, trash, duplicate, reindex and share management are owner-only. There is no sharing UI yet (REST API only).
 - 🤖 **Embedded Local RAG AI Assistant**:
-  - **Layout-Aware PDF Ingestion**: `PyMuPDF` (`fitz`) section extraction with typographic heading detection and coordinate sorting.
-  - **Hierarchical Chunking**: Small-to-Big children (~200 estimated tokens, overlap 40) linked to parent sections stored in a vectorless companion collection (`chunking_utils.py`, `CHUNKING_STRATEGY=hierarchical`).
-  - **Dense Embeddings**: Champion model `intfloat/e5-small-v2` (384-dimensional dense vectors with asymmetric prefix support) & `SentenceTransformer`.
-  - **Retrieval**: dense cosine search by default (`RAG_RETRIEVAL_MODE=dense`); the older hybrid mode (dense + `BM25Okapi` with Reciprocal Rank Fusion, $k=60$) remains selectable as `rrf_legacy`.
+  - **Layout-Aware PDF Ingestion**: `PyMuPDF` (`fitz`) section extraction with coordinate sorting and strict typographic heading detection (`strict_headings=True`).
+  - **Hierarchical Chunking**: Small-to-Big sentence-bounded child windows (`RAG_CHUNK_SENTENCE_BOUNDS=true`, 150-word / ~200-token budget, overlap 40) linked to parent sections stored in a vectorless companion collection (`chunking_utils.py`, `CHUNKING_STRATEGY=hierarchical`).
+  - **Dense Embeddings**: `google/embeddinggemma-300m` via FastEmbed ONNX (768-dim vectors with `MODEL_PREFIX_SPECS`; requires `HF_TOKEN`).
+  - **Retrieval & Accurate Mode**: Chat uses convex fusion (`RAG_CHAT_RETRIEVAL_MODE=convex`: `0.7` dense + `0.3` BM25) with parent expansion within a 1,600-token budget; optional `accurate: true` mode rescores the top 30 children with `BAAI/bge-reranker-v2-m3`.
   - **Local Vector Store**: `Qdrant Embedded` (`media/qdrant_db/`) with document-scoped payload filtering.
-  - **Refusal threshold**: if the best dense cosine score among the selected contexts is below `RAG_MIN_SIMILARITY_SCORE = 0.80`, the assistant refuses without calling the LLM.
-  - **Local LLM**: `Ollama` running `llama3.2:3b` over local REST endpoints with grounded academic prompts; if Ollama is unreachable, the API returns the top retrieved snippets instead.
-  - **Interactive Citations**: Answers cite `[Page X]` badges; clicking a badge smoothly scrolls the PDF viewer directly to the source page.
+  - **Refusal threshold**: if the best dense similarity score among the selected contexts is below `RAG_MIN_SIMILARITY_SCORE = 0.30` (calibrated for `embeddinggemma-300m`; `0.80` for `intfloat/e5-small-v2`), the assistant refuses without calling the LLM.
+  - **LLM Inference**: `Ollama` running `qwen3:4b` on a Kaggle GPU for live demos (`demo/kaggle_llm_server.ipynb`) with `llama3.2:3b` as the local CPU fallback (`OLLAMA_FALLBACK_URL`); if Ollama is unreachable, the API returns the top retrieved snippets instead.
+  - **Interactive Citations**: Answers cite answer-aligned `[Page X]` badges pointing to the matching retrieved passage; clicking a badge smoothly scrolls the PDF viewer directly to the source page.
 
 ---
 
 ## 2. High-Level Architecture
 
+The system follows a layered architecture: a **React 19 + TypeScript + Vite** client (`frontend/`) communicating over JWT-authenticated REST APIs with a **Django 5 + DRF** backend (`backend/`), backed by **PostgreSQL 16**, **Qdrant Embedded** (`media/qdrant_db/`), local PDF storage (`media/documents/`), and **Ollama** for LLM inference.
+
 For complete UML diagrams, sequence diagrams, 15-table relational ERD, and REST API specifications, refer to [ARCHITECTURE.md](ARCHITECTURE.md).
-
-```mermaid
-flowchart TB
-    subgraph ClientLayer ["1. Client Layer (React 19 + TypeScript + Vite)"]
-        FE_UI["3-Column Library & PDF.js Viewer\nIn-Canvas Highlights & Draggable Sticky Notes"]
-        FE_AI["AI Assistant Panel (<AiChatPanel>)\nDoc Q&A, 1-Click Summary, [Page X] Source Citations"]
-    end
-
-    subgraph BackendLayer ["2. Backend Core API (Django 5 REST Framework)"]
-        BE_API["Document, Collection & Annotation ViewSets\nSimpleJWT Auth with Blacklist Logout\nGoogle Drive Permission Matrix (VIEW / COMMENT / EDIT)"]
-        BE_DOI["Crossref DOI Metadata Service"]
-        BE_RAG["Embedded RAG Engine (rag_service.py)\nPyMuPDF sections + hierarchical chunks + intfloat/e5-small-v2\nDense retrieval (RRF hybrid optional)"]
-    end
-
-    subgraph DataLayer ["3. Data & Storage Layer"]
-        PG[("PostgreSQL 16\n15 Relational Tables")]
-        QD[("Qdrant Embedded Vector DB\n384-dim Vectors, media/qdrant_db/")]
-        FS["Physical Storage\nmedia/documents/*.pdf"]
-    end
-
-    subgraph LocalAI ["4. Local AI Inference Engine"]
-        OLLAMA["Ollama Server (Local)\nllama3.2:3b on http://localhost:11434/v1"]
-    end
-
-    FE_UI <-->|REST API / JWT| BE_API
-    FE_AI <-->|POST /chat/, /summarize/| BE_API
-    BE_API -->|Auto Fetch Metadata| BE_DOI
-    BE_API <-->|Django ORM| PG
-    BE_API <-->|Stream / Store Files| FS
-    BE_API --> BE_RAG
-    BE_RAG <-->|Index & Filtered Search| QD
-    BE_RAG <-->|Inference via REST API| OLLAMA
-    BE_RAG -->|Read Files| FS
-```
 
 ---
 
@@ -101,10 +70,9 @@ flowchart TB
 | **Phase 2** | **Backend Core & Crossref DOI** | 🟢 **100% Done** | Django 5 setup, 15 models, JWT authentication, Google Drive sharing permissions, Crossref service, Bruno API collection. |
 | **Phase 3** | **Frontend UI & PDF Viewer** | 🟢 **100% Done** | React 19 3-column Zotero UI, PDF.js integration, in-canvas annotations, DOI preview modal, collection tree CRUD, and unified runner. |
 | **Phase 3.5 - 3.8** | **Full Monorepo Audit & Refactoring** | 🟢 **100% Done** | Security fixes, JWT token blacklist logout, Axios refresh queue, N+1 query optimization, magic byte upload validation (`%PDF-`). |
-| **Phase 4.1** | **Midterm Scope Audit & Alignment** | 🟢 **100% Done** | Scope reduction, dropped non-essential features, locked RAG stack (PyMuPDF, Qdrant, Ollama `llama3.2:3b`). |
-| **Phase 4.2** | **Local RAG Pipeline Implementation** | 🟢 **100% Done** | Hierarchical indexing, dense retrieval (RRF hybrid optional), `/chat/` and `/summarize/` endpoints, `<AiChatPanel>` with page citations. |
-| **Phase 5** | **Evaluation phases 1–2 & Thesis** | 🟢 **Done** | Extraction (OHR-Bench) and chunking × embedding, documented in [`eval/README.md`](eval/README.md); thesis in `DU_AN_CNTT_TOAN_VAN.md`. |
-| **Phase 6** | **Evaluation phases 3–4** | 🟡 **In progress** | Hybrid/reranking and LLM evaluation scripts with Kaggle notebooks in `eval/kaggle/`; results pending. |
+| **Phase 4.1** | **Midterm Scope Audit & Alignment** | 🟢 **100% Done** | Scope reduction, dropped non-essential features, locked RAG stack (PyMuPDF, Qdrant, Ollama). |
+| **Phase 4.2** | **Local RAG Pipeline Implementation** | 🟢 **100% Done** | Hierarchical indexing, `embeddinggemma-300m` + convex retrieval, optional `bge-reranker-v2-m3` accurate mode, `/chat/` and `/summarize/` endpoints, `<AiChatPanel>` with page citations. |
+| **Phase 5** | **Evaluation (Phases 1–4) & Thesis** | 🟢 **Done** | Extraction (OHR-Bench), chunking × embedding, hybrid/reranking, and LLM generation + judge validation documented in [`eval/README.md`](eval/README.md); thesis in [`THESIS/DU_AN_CNTT_TOAN_VAN.md`](THESIS/DU_AN_CNTT_TOAN_VAN.md). |
 
 ---
 
