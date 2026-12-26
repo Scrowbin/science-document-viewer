@@ -1492,6 +1492,23 @@ class QuestionScopeGuardTestCase(TestCase):
         self.assertEqual(res["sources"], [])
         self.assertIn("does not contain sufficient relevant information", res["answer"])
 
+    def test_app_prompt_is_softer_but_evaluation_default_is_unchanged(self):
+        from langchain_core.documents import Document as LCDocument
+        from .services.rag_service import build_answer_prompt
+        docs = [LCDocument(page_content="We employ h = 8 heads.", metadata={"page": 5, "section": "3.2.2"})]
+        self.assertEqual(
+            build_answer_prompt("Q?", "Paper", docs, "REFUSE"),
+            'You are a precise academic research assistant reading "Paper".\n'
+            "Use ONLY the provided context below to answer the user's question clearly and accurately.\n"
+            "Respond in the same language as the user's question.\n"
+            "If the answer is not contained in the context, state clearly: 'REFUSE'\n"
+            "Do NOT extrapolate, speculate, or fabricate details beyond the provided context.\n\n"
+            "Context:\n--- Snippet (Page 5, Section: 3.2.2) ---\nWe employ h = 8 heads.\n\nQuestion: Q?\n\nAnswer:")
+        app = build_answer_prompt("Q?", "Paper", docs, "REFUSE", strict_refusal=False)
+        self.assertIn("Only if the context contains nothing relevant to the question, state: 'REFUSE'", app)
+        self.assertIn("Do NOT add facts that are not in the context.", app)
+        self.assertIn("We employ h = 8 heads.", app)
+
 
 class ContextFillTestCase(TestCase):
     """RAG_CONTEXT_FILL (assembly_fill_amendment.json): skip a parent that doesn't fit instead of stopping."""

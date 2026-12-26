@@ -7,6 +7,9 @@ import { dateInputValue, normalizeDateForApi } from '../utils/format';
 
 export type ToastFn = (msg: string, type?: 'success' | 'error') => void;
 
+/** Error fields whose messages read well alone; other fields are named ("date: This field is required."). */
+const UNNAMED_ERROR_FIELDS = ['non_field_errors', 'shared_with_email'];
+
 /** First readable message from a DRF error body ({detail} or {field: [msg]}). */
 function firstServerMessage(data: unknown): string {
   if (typeof data === 'string') return data.length < 200 && !data.trim().startsWith('<') ? data : '';
@@ -18,7 +21,7 @@ function firstServerMessage(data: unknown): string {
     const nested = value && typeof value === 'object' && !Array.isArray(value) ? firstServerMessage(value) : undefined;
     const msg = nested || (Array.isArray(value) ? value.find((v) => typeof v === 'string') : typeof value === 'string' ? value : undefined);
     if (typeof msg === 'string') {
-      return field === 'non_field_errors' ? msg : `${field.replace(/_/g, ' ')}: ${msg}`;
+      return UNNAMED_ERROR_FIELDS.includes(field) ? msg : `${field.replace(/_/g, ' ')}: ${msg}`;
     }
   }
   return '';
@@ -41,6 +44,8 @@ export function describeApiError(err: unknown, fallback: string): string {
       return `${fallback}: it no longer exists (it may have been deleted in another tab or by its owner).`;
     }
     if (!detail && status >= 500) return `${fallback}: server error (HTTP ${status}). See the backend log for details.`;
+    // A rejected input explains itself; the status code only helps for other failures.
+    if (status === 400 && detail) return `${fallback}: ${detail}`;
     return `${fallback} (HTTP ${status})${detail ? `: ${detail}` : ''}`;
   }
   return fallback;
@@ -236,6 +241,10 @@ export interface UseDocumentsReturn {
   handleCancelUpload: () => void;
 }
 
+/** How often the model status is checked: normally, and after a failed check. */
+const MODEL_CHECK_MS = 30_000;
+const MODEL_RETRY_MS = 5_000;
+
 export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
   const [documents, setDocuments] = useState<Document[]>([]);
   const [isLiveApiConnected, setIsLiveApiConnected] = useState(false);
@@ -376,15 +385,33 @@ export function useDocuments(showToast: ToastFn): UseDocumentsReturn {
       }
     };
     void fetchDocs();
-    // Separate from the library: an offline model can take seconds to answer. Never rejects.
-    void ragApi.checkHealth().then((ollamaOk) => {
-      if (!isMounted) return;
-      setOllamaConnected(ollamaOk);
-      setIsLiveApiConnected(ollamaOk);
-      setIsCheckingModel(false);
-    });
     return () => {
       isMounted = false;
+    };
+  }, [reloadKey]);
+
+  // Model status, separate from the library: an offline model can take seconds to answer. Checked
+  // again while the page is open, so one slow answer or a model started later does not leave the
+  // badge wrong until a reload.
+  useEffect(() => {
+    let isMounted = true;
+    let timer: number | undefined;
+    const check = async () => {
+      if (!document.hidden) {
+        const ollamaOk = await ragApi.checkHealth(); // never rejects
+        if (!isMounted) return;
+        setOllamaConnected(ollamaOk);
+        setIsLiveApiConnected(ollamaOk);
+        setIsCheckingModel(false);
+        timer = window.setTimeout(check, ollamaOk ? MODEL_CHECK_MS : MODEL_RETRY_MS);
+        return;
+      }
+      timer = window.setTimeout(check, MODEL_RETRY_MS);
+    };
+    void check();
+    return () => {
+      isMounted = false;
+      window.clearTimeout(timer);
     };
   }, [reloadKey]);
 

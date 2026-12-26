@@ -103,7 +103,8 @@ export const ChunkInspectorModal: React.FC<ChunkInspectorModalProps> = ({
   document,
   onClose,
 }) => {
-  const [strategy, setStrategy] = useState<StrategyType>('section_overlap');
+  // Opens on the strategy the assistant's index uses, so the chunks shown are the ones it searches.
+  const [strategy, setStrategy] = useState<StrategyType>('hierarchical');
   // Inputs keep the raw text while typing; requests use clamped values after a short pause.
   const [maxTokensDraft, setMaxTokensDraft] = useState<string>(String(MAX_TOKENS_RANGE.fallback));
   const [overlapDraft, setOverlapDraft] = useState<string>(String(OVERLAP_RANGE.fallback));

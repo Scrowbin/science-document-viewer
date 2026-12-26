@@ -174,7 +174,8 @@ under `backend/scripts/eval_common/` has unit tests runnable with `pytest`.
   failed write, so stale 384-dim rows cannot reload into a 768-dim collection and block every retry.
   Demo-path fixes (app call paths only; evaluation calls are unchanged): sources and prompts use the passage page,
   `hybrid_search(exclude_references=True)` from `query_document`, suggested questions skip the similarity gate,
-  shorter primary LLM timeout when a fallback exists, no silent embedding-model fallback. The chat retrieves with
+  shorter primary LLM timeout when a fallback exists, no silent embedding-model fallback. The chat prompt refuses only when
+  the context has nothing relevant (`build_answer_prompt(strict_refusal=False)`; evaluation keeps the strict default). The chat retrieves with
   `RAG_CHAT_RETRIEVAL_MODE=convex` plus budget fill and answer-aligned citations; `RAG_RETRIEVAL_MODE` stays `dense`. Planned FR-16 (context retry, default
   `strict`): `docs/design/CONTEXT_RETRY_PLAN.md`.
   Since 2026-11-27 the app uses embeddinggemma + convex (all documents re-indexed; the gated model needs

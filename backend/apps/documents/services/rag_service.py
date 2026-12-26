@@ -1527,12 +1527,29 @@ def _generate(prompt: str) -> Tuple[Optional[str], str]:
     return None, ""
 
 
-def build_answer_prompt(question: str, doc_title: str, docs: List[Document], refusal_message: str) -> str:
-    """Grounded Q&A prompt used by query_document (also used by the combination experiment)."""
+def build_answer_prompt(
+    question: str, doc_title: str, docs: List[Document], refusal_message: str, strict_refusal: bool = True
+) -> str:
+    """Grounded Q&A prompt used by query_document and the evaluation scripts.
+
+    strict_refusal=True is the wording evaluated in Phase 4; keep it for those scripts. The app passes False:
+    small models obeyed the strict line even when the context held the answer in other words.
+    """
     context_str = "\n\n".join(
         f"--- Snippet (Page {doc.metadata.get('page', 1)}, Section: {doc.metadata.get('section', 'Main')}) ---\n{doc.page_content}"
         for doc in docs
     )
+    if not strict_refusal:
+        return (
+            f'You are a precise academic research assistant reading "{doc_title or "the document"}".\n'
+            f"Use the provided context below to answer the user's question clearly and accurately.\n"
+            f"Respond in the same language as the user's question.\n"
+            f"The context may state the answer in different words than the question. For yes/no questions, "
+            f"answer Yes or No when the context supports it, even if it does not say so literally.\n"
+            f"Only if the context contains nothing relevant to the question, state: '{refusal_message}'\n"
+            f"Do NOT add facts that are not in the context.\n\n"
+            f"Context:\n{context_str}\n\nQuestion: {question}\n\nAnswer:"
+        )
     return (
         f'You are a precise academic research assistant reading "{doc_title or "the document"}".\n'
         f"Use ONLY the provided context below to answer the user's question clearly and accurately.\n"
@@ -1710,7 +1727,9 @@ def query_document(
             **citation_location(doc.metadata),
         })
 
-    prompt = build_answer_prompt(question, doc_title, [doc for doc, _ in top_chunks], REFUSAL_MESSAGE)
+    prompt = build_answer_prompt(
+        question, doc_title, [doc for doc, _ in top_chunks], REFUSAL_MESSAGE, strict_refusal=False
+    )
 
     answer, model_label = _generate(prompt)
     extra = {"reranked": reranked, "rerank_ms": rerank_ms} if accurate else {}
