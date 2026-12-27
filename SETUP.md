@@ -14,7 +14,7 @@ Before installing the project, ensure your workstation has the following prerequ
 | **Node.js** | `v18.x` or `v20.x LTS` (with `npm`) | [Download Node.js](https://nodejs.org/) to run and build the React frontend. |
 | **PostgreSQL** | `16.x` | [Download PostgreSQL](https://www.enterprisedb.com/downloads/postgres-postgresql-downloads) (includes `pgAdmin 4`) or run via Docker. |
 | **Git** | Latest | [Download Git](https://git-scm.com/downloads) for version control. |
-| **Ollama** | Latest | [Download Ollama](https://ollama.com/) to serve local LLMs (`llama3.2:3b`) on `http://localhost:11434`. |
+| **Ollama** | Latest | [Download Ollama](https://ollama.com/) to serve local LLMs (`qwen3:4b-instruct-2507-q4_K_M` or `llama3.2:3b` backup) on `http://localhost:11434`. |
 | **Bruno** / **Postman** *(Optional)* | Latest | [Download Bruno](https://www.usebruno.com/downloads) to run the prebuilt API collection at `backend/bruno_collection`. |
 
 ---
@@ -116,12 +116,21 @@ Django Admin dashboard: **`http://127.0.0.1:8000/admin/`**
 
 ## 3. Local AI Setup (Ollama & Model Download)
 
-Ensure Ollama is running in the background:
+Install Ollama if you have not already done so:
+- **Windows:** `winget install Ollama.Ollama` (or download from [ollama.com](https://ollama.com/download))
+- **macOS:** `brew install ollama` (or download from [ollama.com](https://ollama.com/download))
+- **Linux:** `curl -fsSL https://ollama.com/install.sh | sh`
+
+Ensure Ollama is running in the background (launch the Ollama desktop app or run `ollama serve`), then pull the models:
 ```bash
-# Pull the required lightweight model (Llama 3.2 3B)
+# Pull the primary model (Qwen3 4B) — set OLLAMA_MODEL=qwen3:4b-instruct-2507-q4_K_M in backend/.env to use it
+ollama pull qwen3:4b-instruct-2507-q4_K_M
+
+# Pull the lightweight backup model (Llama 3.2 3B, default in .env.example) in case your PC is too slow
 ollama pull llama3.2:3b
 
-# Verify Ollama server responds
+# Verify installed models and check Ollama server responds
+ollama list
 curl http://localhost:11434/v1/models
 ```
 

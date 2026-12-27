@@ -83,7 +83,24 @@ For comprehensive setup prerequisites, database configuration, environment varia
 
 ### Summary Commands:
 
-#### 1. Backend Setup (Django REST API):
+#### 1. Local AI Setup (Ollama & Models):
+```bash
+# Install Ollama:
+# - Windows: winget install Ollama.Ollama   (or download from https://ollama.com/download)
+# - macOS:   brew install ollama            (or download from https://ollama.com/download)
+# - Linux:
+curl -fsSL https://ollama.com/install.sh | sh
+
+# Start Ollama if not already running in the background:
+ollama serve
+
+# Pull the primary LLM (Qwen3 4B) and lightweight backup (Llama 3.2 3B if PC is too slow):
+ollama pull qwen3:4b-instruct-2507-q4_K_M
+ollama pull llama3.2:3b
+```
+Ollama API runs at: `http://localhost:11434/`
+
+#### 2. Backend Setup (Django REST API):
 ```bash
 cd backend
 python -m venv venv
@@ -96,7 +113,7 @@ python manage.py runserver
 ```
 Backend runs at: `http://127.0.0.1:8000/`
 
-#### 2. Frontend Setup (React 19 + Vite):
+#### 3. Frontend Setup (React 19 + Vite):
 ```bash
 cd frontend
 npm install
@@ -105,7 +122,7 @@ npm run dev
 ```
 Frontend runs at: `http://localhost:5173/`
 
-#### 3. Run Everything with One Command:
+#### 4. Run Everything with One Command:
 ```bash
 # In the repository root:
 npm start
